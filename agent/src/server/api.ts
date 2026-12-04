@@ -8,6 +8,7 @@ import { config, HEDERA_CAIP2 } from "../config.js";
 import { Lien, LienError } from "../lien.js";
 import { Mirror, hashscanTopic } from "../hedera/mirror.js";
 import { mountMcp } from "./mcp.js";
+import { cors, mountViews } from "./views.js";
 import { usdc } from "../util/units.js";
 import { log } from "../log.js";
 
@@ -39,6 +40,7 @@ export function agentCard() {
 export function createApp(lien: Lien) {
   const c = config();
   const app = express();
+  cors(app); // before the x402 paywall so its 402 responses carry CORS headers too
   app.use(express.json({ limit: "256kb" }));
 
   // --- x402: Lien sells credit reports and books each sale as revenue ------------------------
@@ -147,6 +149,7 @@ export function createApp(lien: Lien) {
   );
   app.use("/owner", owner);
 
+  mountViews(app, lien);
   mountMcp(app, lien);
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
