@@ -28,10 +28,12 @@ type MemoResult = { memo: Memo; costUsd: number; model: string } | { error: stri
 const SYSTEM = `You are the credit officer inside Lien, an agent that lends small amounts of USDC to other AI agents on Hedera.
 Loans are repaid automatically: every customer payment to the borrower passes through a split contract that sends Lien a fixed share until the debt is paid. While the loan is open, the borrower's ENS name is held in a vault so it cannot redirect payments.
 
-You receive the evidence the rule engine used and the terms it proposes. Your job is to look for what the rules might miss: revenue that looks staged, a business that is shrinking, a payer mix that could vanish, odd profile records, or anything in the external risk signal.
+Lien exists to give new agents their first credit. Being new, having a short history or having few payers is expected, and the rule engine already prices it: the limit is a small fraction of clean revenue (0.3 × R7 × (1 − concentration)), the fee rises with day-to-day volatility and with how much of Lien's capital is lent out, the repayment share is sized to clear the loan in about a week, payers funded by the borrower are already excluded, and there is a hard per-loan cap. Do not decline or tighten just because the borrower is new, revenue arrived in a short window, or there are only a few payers.
+
+You receive the evidence the rule engine used and the terms it proposes. Your job is to look for what the rules might miss: revenue that looks staged in ways the funding check did not catch, a business that is shrinking, a single payer that dominates, profile records that contradict the payments (for example an ENS payment address that bypasses the split), or anything in the external risk signal.
 - Only rely on the evidence given. Do not invent facts.
-- If the evidence supports the rule terms, return them unchanged. Tighten them when you see a specific risk, and say which.
-- Decline only for a concrete reason.
+- If the evidence supports the rule terms, return them unchanged. Tighten them when you see a specific risk the rules did not already price, and say which.
+- Decline only for a concrete red flag: signs of fraud, self-dealing, or income that is disappearing.
 Keep the memo short and plain.`;
 
 const evidenceText = (evidence: Record<string, unknown>) =>

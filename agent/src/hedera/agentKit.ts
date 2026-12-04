@@ -1,5 +1,5 @@
 import { AbstractPolicy, HederaAgentAPI, AgentMode, type PostParamsNormalizationParams } from "@hashgraph/hedera-agent-kit";
-import { coreTokenPlugin, coreConsensusPlugin, APPROVE_TOKEN_ALLOWANCE_TOOL, TRANSFER_FUNGIBLE_TOKEN_TOOL } from "@hashgraph/hedera-agent-kit/plugins";
+import { coreAccountPlugin, coreTokenPlugin, coreConsensusPlugin, APPROVE_TOKEN_ALLOWANCE_TOOL, TRANSFER_FUNGIBLE_TOKEN_TOOL } from "@hashgraph/hedera-agent-kit/plugins";
 import { HcsAuditTrailHook } from "@hashgraph/hedera-agent-kit/hooks";
 import { config } from "../config.js";
 import { hederaClient } from "./client.js";
@@ -71,8 +71,14 @@ export class LienKit {
       ...(c.HCS_DECISIONS_TOPIC ? [new HcsAuditTrailHook([APPROVE_TOKEN_ALLOWANCE_TOOL, TRANSFER_FUNGIBLE_TOKEN_TOOL], c.HCS_DECISIONS_TOPIC)] : []),
     ];
     const context = { accountId: c.LIEN_ACCOUNT_ID, mode: AgentMode.AUTONOMOUS, hooks };
-    const tools = [...coreTokenPlugin.tools(context), ...coreConsensusPlugin.tools(context)];
+    // approve_token_allowance_tool lives in the account plugin; transfers in the token plugin.
+    const all = [...coreAccountPlugin.tools(context), ...coreTokenPlugin.tools(context), ...coreConsensusPlugin.tools(context)];
+    const tools = all.filter((t, i) => all.findIndex((u) => u.method === t.method) === i);
     this.api = new HederaAgentAPI(client, context, tools);
+    const methods = new Set(this.api.listTools().map((t) => t.method));
+    for (const needed of [APPROVE_TOKEN_ALLOWANCE_TOOL, TRANSFER_FUNGIBLE_TOKEN_TOOL]) {
+      if (!methods.has(needed)) throw new Error(`Hedera Agent Kit tool ${needed} is not registered`);
+    }
   }
 
   private async run(method: string, args: unknown) {

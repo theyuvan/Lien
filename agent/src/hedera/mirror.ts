@@ -73,7 +73,12 @@ export class Mirror {
     accountId: string,
     opts: { sinceSec?: number; untilSec?: number; type?: string; maxPages?: number; order?: "asc" | "desc"; limit?: number } = {},
   ): Promise<MirrorTransaction[]> {
-    const q = new URLSearchParams({ "account.id": accountId, order: opts.order ?? "asc", limit: String(opts.limit ?? 100) });
+    // The mirror node returns nothing for order=asc without a timestamp lower bound, so without
+    // `sinceSec` we read newest-first and reverse at the end.
+    const wantAsc = (opts.order ?? "asc") === "asc";
+    const reverseAtEnd = wantAsc && !opts.sinceSec;
+    const order = reverseAtEnd ? "desc" : (opts.order ?? "asc");
+    const q = new URLSearchParams({ "account.id": accountId, order, limit: String(opts.limit ?? 100) });
     if (opts.type) q.set("transactiontype", opts.type);
     const ts: string[] = [];
     if (opts.sinceSec) ts.push(`gte:${opts.sinceSec}.000000000`);
@@ -85,7 +90,7 @@ export class Mirror {
       out.push(...body.transactions.filter((t) => t.result === "SUCCESS"));
       url = body.links?.next ?? null;
     }
-    return out;
+    return reverseAtEnd ? out.reverse() : out;
   }
 
   async tokenBalance(accountId: string, tokenId: string): Promise<bigint> {
