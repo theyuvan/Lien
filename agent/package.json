@@ -21,6 +21,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@ensdomains/ensjs": "^5.4.0",
+    "@google/genai": "^3.7.0",
     "@hashgraph/hedera-agent-kit": "^4.1.0",
     "@hiero-ledger/sdk": "^2.90.1",
     "@modelcontextprotocol/sdk": "^1.32.2",

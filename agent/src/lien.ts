@@ -180,7 +180,7 @@ export class Lien {
       if ("error" in llm) {
         reasons.push(`credit memo unavailable (${llm.error}); declining to be safe`);
       } else {
-        await this.books.cost("inference", 0n, llm.costUsd, `memo:${applicationId}`, c.ANTHROPIC_MODEL);
+        await this.books.cost("inference", 0n, llm.costUsd, `memo:${applicationId}`, llm.model);
         memoText = llm.memo.memo;
         reasons.push(...llm.memo.risks.map((r) => `LLM: ${r}`));
         if (llm.memo.verdict === "decline") {

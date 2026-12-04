@@ -20,7 +20,7 @@ contracts/            Solidity (Hardhat)
   LienSplitFactory.sol  one split per borrower, deployed by Lien
   LienVault.sol         holds the borrower's ENSv2 name on Sepolia while a loan is open
 agent/                the Lien agent (TypeScript, Node 22)
-  src/underwriting/     self-funding detection, revenue stats, terms, score, Claude credit memo
+  src/underwriting/     self-funding detection, revenue stats, terms, score, LLM credit memo
   src/hedera/           mirror node, HCS ledger, split client, Hedera Agent Kit with policies
   src/ens/              ENSv2 records (ENSIP-11/25/26/28/31), vault client, lien.eth identity
   src/server/           HTTP API (x402 paywall, owner console) and MCP server
@@ -76,7 +76,7 @@ Trust assumption, stated openly: Lien relays Hedera loan state to Sepolia by sig
 3. **Limit.** `L = min(Lmax, 0.3 × R7 × (1 − HHI)) × tier`. `Lmax` is the smaller of the hard cap and 25% of free capital.
 4. **Rate.** `r = base + β × CV + u(U)`, where `CV` is day-to-day revenue volatility and `u(U)` is a kinked utilisation curve (gentle to 80% lent out, then steep). It is a flat fee for the term.
 5. **Share.** `s = clamp(L × (1 + r) / (daily revenue × T), 10%, 50%)`, so the loan clears in about `T` days at today's income.
-6. **Claude credit memo, one-way guardrail.** Claude (`claude-opus-5-5`, structured output) reads the same evidence plus any paid external signal and proposes terms. Final terms take the stricter value on every field: smaller limit, higher rate, higher share. If the model call fails, the loan is declined.
+6. **LLM credit memo, one-way guardrail.** An LLM (Gemini by default, `gemini-3.5-flash-lite` with `gemini-flash-latest` as fallback; or Claude with `LLM_PROVIDER=anthropic`) reads the same evidence plus any paid external signal and returns terms as schema-checked JSON. Final terms take the stricter value on every field: smaller limit, higher rate, higher share. If the model call fails after bounded retries, the loan is declined.
 7. **Human in the loop.** Loans above `APPROVAL_LIMIT_USDC` wait in the owner console (`/owner/queue`). The owner can freeze all lending.
 8. **Hard guardrails in Hedera Agent Kit policies.** Every outgoing USDC allowance or transfer goes through Agent Kit tools with a `LoanCapPolicy` (no single move above `MAX_LOAN_USDC`) and a `FreezePolicy`, plus the kit's `HcsAuditTrailHook`.
 9. **Adaptive treasury.** Below the USDC or HBAR floor, new loans pause and utilisation pushes rates up; lending resumes as repayments arrive.
@@ -94,7 +94,7 @@ Every number is a starting value in `.env`, to tune on testnet.
 
 | Cost | Source |
 | --- | --- |
-| Inference | Claude memo per application, booked at token cost |
+| Inference | LLM memo per application, booked at token cost (`LLM_*_USD_PER_MTOK`) |
 | Paid data | `PAID_INPUT_URL`: an x402 seller (for example another team's risk check) Lien pays per application |
 | Network fees | Hourly sum of `charged_tx_fee` on Lien's transactions, converted at the mirror node HBAR rate |
 
@@ -109,7 +109,7 @@ Revenue comes from borrowers, which are other agents, and from report buyers. Ev
 
 ## Setup
 
-Prerequisites: Node 22, a Hedera testnet **ECDSA** account with HBAR and testnet USDC (Circle faucet, token `0.0.429274`, associated), a Sepolia key with ETH, `lien.eth` (or your own name) registered on Sepolia ENSv2 to that key, and an Anthropic API key.
+Prerequisites: Node 22, a Hedera testnet **ECDSA** account with HBAR and testnet USDC (Circle faucet, token `0.0.429274`, associated), a Sepolia key with ETH, `lien.eth` (or your own name) registered on Sepolia ENSv2 to that key, and a Gemini API key (or an Anthropic key with `LLM_PROVIDER=anthropic`).
 
 ```bash
 cp .env.example .env            # fill in keys

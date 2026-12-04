@@ -52,6 +52,10 @@ const schema = z.object({
   ERC8004_AGENT_ID: z.string().default(erc8004Deploy.agentId ?? ""),
 
   // --- LLM --------------------------------------------------------------------------------------
+  LLM_PROVIDER: z.enum(["gemini", "anthropic"]).default("gemini"),
+  GEMINI_API_KEY: z.string().default(""),
+  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_FALLBACK_MODEL: z.string().default("gemini-flash-latest"),
   ANTHROPIC_MODEL: z.string().default("claude-opus-5-5"),
   /** USD per 1M tokens, used to book inference cost on the ledger. */
   LLM_INPUT_USD_PER_MTOK: num(4),
