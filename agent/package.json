@@ -19,7 +19,8 @@
     "demo:setup": "tsx scripts/demo/setup.ts",
     "setup:fleet": "tsx scripts/setup-fleet.ts",
     "update:url": "tsx scripts/update-public-url.ts",
-    "e2e": "tsx scripts/e2e.ts"
+    "e2e": "tsx scripts/e2e.ts",
+    "verify": "tsx scripts/verify.ts"
   },
   "license": "ISC",
   "dependencies": {
