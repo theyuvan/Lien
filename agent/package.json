@@ -1,0 +1,45 @@
+{
+  "name": "lien-agent",
+  "version": "1.0.0",
+  "description": "Lien: credit for AI agents, repaid from their own income",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "setup:topics": "tsx scripts/setup-topics.ts",
+    "setup:identity": "tsx scripts/setup-identity.ts",
+    "setup:erc8004": "tsx scripts/register-erc8004.ts",
+    "borrower": "tsx scripts/borrower-cli.ts",
+    "demo:shop": "tsx scripts/demo/shop-agent.ts",
+    "demo:customer": "tsx scripts/demo/customer.ts",
+    "demo:cheater": "tsx scripts/demo/cheater.ts"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@ensdomains/ensjs": "^5.4.0",
+    "@hashgraph/hedera-agent-kit": "^4.1.0",
+    "@hiero-ledger/sdk": "^2.90.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@x402/core": "^2.33.0",
+    "@x402/express": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hedera": "^2.33.0",
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "viem": "^2.58.8",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "~5.8",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}

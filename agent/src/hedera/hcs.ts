@@ -1,0 +1,66 @@
+import { TopicCreateTransaction, TopicId, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
+import { config } from "../config.js";
+import { hederaClient, lienKey } from "./client.js";
+import { log } from "../log.js";
+
+/**
+ * Two public HCS topics are Lien's books:
+ *  - ledger:    every loan, repayment, revenue and cost (the Most Profitable ledger)
+ *  - decisions: every credit decision with its inputs and reasons (the DeFi audit trail)
+ * Money amounts are micro-USDC strings so they stay exact. `usd` is a display convenience.
+ */
+
+export type LedgerEntry =
+  | { kind: "loan.open"; loanId: string; borrower: string; split: string; principal: string; debt: string; shareBps: number; dueAt: number; tx: string }
+  | { kind: "loan.draw"; loanId: string; amount: string; fee: string; seller: string; ref: string; tx: string }
+  | { kind: "repayment"; loanId: string; amount: string; principalPart: string; interestPart: string; debtLeft: string; tx: string }
+  | { kind: "loan.closed"; loanId: string; totalRepaid: string; releaseTx?: string }
+  | { kind: "loan.default"; loanId: string; debtLeft: string }
+  | { kind: "revenue"; source: "interest" | "lien-pay-fee" | "report"; amount: string; ref: string; payer?: string }
+  | { kind: "cost"; source: "x402-data" | "inference" | "hedera-fees" | "sepolia-gas" | "lien-pay-seller"; amount: string; usd: number; ref: string; note?: string }
+  | { kind: "treasury"; usdc: string; hbar: string; utilisation: number; paused: boolean };
+
+export type DecisionEntry = {
+  kind: "decision";
+  applicationId: string;
+  applicant: string;
+  verdict: "approve" | "decline" | "pending-owner";
+  terms?: { limit: string; rateBps: number; shareBps: number; termDays: number };
+  inputs: Record<string, unknown>;
+  reasons: string[];
+  memo?: string;
+};
+
+export class Hcs {
+  async createTopic(memo: string): Promise<string> {
+    const client = hederaClient();
+    const tx = await new TopicCreateTransaction()
+      .setTopicMemo(memo)
+      .setSubmitKey(lienKey().publicKey) // only Lien can write its own books
+      .execute(client);
+    const receipt = await tx.getReceipt(client);
+    return receipt.topicId!.toString();
+  }
+
+  async submit(topicId: string, payload: object): Promise<{ seq: string; txId: string }> {
+    if (!topicId) {
+      log.warn("HCS topic not configured; skipping", payload);
+      return { seq: "0", txId: "" };
+    }
+    const client = hederaClient();
+    const message = JSON.stringify({ v: 1, ts: Math.floor(Date.now() / 1000), agent: config().LIEN_ENS_NAME, ...payload });
+    const tx = await new TopicMessageSubmitTransaction().setTopicId(TopicId.fromString(topicId)).setMessage(message).execute(client);
+    const receipt = await tx.getReceipt(client);
+    return { seq: receipt.topicSequenceNumber?.toString() ?? "0", txId: tx.transactionId.toString() };
+  }
+
+  ledger(entry: LedgerEntry) {
+    return this.submit(config().HCS_LEDGER_TOPIC, entry);
+  }
+
+  decision(entry: DecisionEntry) {
+    return this.submit(config().HCS_DECISIONS_TOPIC, entry);
+  }
+}
+
+export const hcs = new Hcs();

@@ -1,0 +1,172 @@
+# Lien
+
+**Lien lends small amounts of USDC to AI agents on Hedera and is repaid automatically from their own income. The agent's ENS name is the collateral.**
+
+An agent that sells a service has to pay for inference and data before its first customer pays it, and nobody lends to it: it has no credit history, can't be taken to court, and can move its income to a fresh wallet at any time. Lien solves the three things a lender needs:
+
+| Problem | How Lien handles it |
+| --- | --- |
+| Is the income real? | Only payments through a split contract Lien can see count, and payers the borrower funded itself (directly, two hops back, or through a shared funder) are thrown out. |
+| How does it get repaid? | Every customer payment lands in the split, which sends Lien a fixed share until the debt is cleared. Nobody has to chase anything. |
+| What stops the agent from running? | While the loan is open, the agent's ENSv2 name sits in a vault. Its Hedera payment address can't be changed, but its profile and agent records keep working. |
+
+Tracks: Hedera **Most Profitable Agent**, Hedera **Smartest DeFi Agent**, ENS **Best Integration of AI Agents with ENSv2**.
+
+## Repository
+
+```
+contracts/            Solidity (Hardhat)
+  LienSplit.sol         borrower's payment address on Hedera; splits USDC between Lien and borrower
+  LienSplitFactory.sol  one split per borrower, deployed by Lien
+  LienVault.sol         holds the borrower's ENSv2 name on Sepolia while a loan is open
+agent/                the Lien agent (TypeScript, Node 22)
+  src/underwriting/     self-funding detection, revenue stats, terms, score, Claude credit memo
+  src/hedera/           mirror node, HCS ledger, split client, Hedera Agent Kit with policies
+  src/ens/              ENSv2 records (ENSIP-11/25/26/28/31), vault client, lien.eth identity
+  src/server/           HTTP API (x402 paywall, owner console) and MCP server
+  src/keeper.ts         collection loop
+  scripts/              setup scripts, borrower CLI, demo actors (shop, customer, cheater)
+deployments/          addresses written by the deploy/setup scripts
+```
+
+## How it works
+
+```
+borrower agent                         Lien (Hedera + Sepolia)                       customers
+──────────────                         ───────────────────────                       ─────────
+register_borrower ───────────────────► deploys LienSplit (factory)
+   uses split as x402 payTo ◄───────── returns split contract id
+                                                                       x402 USDC ──► split
+apply_for_credit ────────────────────► mirror node: payments into split
+                                       funding-graph walk (self-funding)
+                                       ENS profile + ENSIP-28 accounts
+                                       rules → Claude memo (can only tighten)
+                                       decision + reasons → HCS
+                 ◄──────────────────── offer + EIP-712 Terms; vault.expectLock()
+name → LienVault (Sepolia) ──────────► vault.activate(): vault-owned resolver,
+                                       Hedera address locked to the split
+accept_offer(signature) ─────────────► Agent Kit allowance (policy-capped)
+                                       split.openLoan(): verifies signature AND
+                                       moves principal in the same transaction
+                                       keeper: split.distribute() every minute
+                                       share → Lien, rest → borrower; HCS ledger
+                                       debt = 0 → signed LoanClosed → name released
+                                       credit tier → <borrower>.lien.eth
+```
+
+### Contracts
+
+**LienSplit (Hedera EVM, chain 296).** USDC is a native HTS token used through its ERC-20 facade (HIP-218/376). The split associates itself with USDC at deploy time through the HTS system contract (HIP-206), so it can be an x402 `payTo`. A plain HTS transfer into a contract runs no code, so splitting happens in `distribute()`, which anyone can call.
+
+- `openLoan` requires the borrower's EIP-712 signature over the exact terms, and pulls the principal from Lien to the borrower in the same transaction. A debt can only exist if the money moved and the borrower agreed to it.
+- `drawDebt` (Lien Pay) also needs a borrower signature, with a nonce.
+- After the due date the share switches to the default share automatically.
+- With no debt, everything passes straight to the borrower, so routing income through the split costs an honest agent nothing.
+
+**LienVault (Sepolia, ENSv2).** ENSv2 resolver roles are not scoped per name (a resolver belongs to one account), so the borrower's own resolver would still let it rewrite the address. When a name arrives, the vault deploys a fresh `PermissionedResolver` through the ENSv2 `VerifiableFactory`, writes the Hedera address (ENSIP-11, coin types for chains 296 and 295) and `payment-preference` (ENSIP-31), and points the name at it. The borrower gets text, contenthash, ABI and interface roles. It never gets address, data or link roles; link could alias the name around the lock. Borrower passthroughs let it set other data records (for example ENSIP-28 `accounts[...]`) and other chains' addresses, refusing the protected ones.
+
+Exits: `release` with Lien's EIP-712 `LoanClosed` signature (anyone can submit it), `reclaimUnfunded` if Lien locked the name but never funded the loan, and `seize` by the lender only after `dueAt + grace` on a funded loan.
+
+Trust assumption, stated openly: Lien relays Hedera loan state to Sepolia by signing `LoanClosed`. Every closure is also posted to HCS, so anyone can check Lien signed honestly.
+
+### How the agent decides (Smartest DeFi)
+
+1. **Self-funding detection.** For each payer into the split over the last 7 days, walk its incoming transfers backwards on the mirror node: breadth-first, at most 2 hops, 20 edges per account. Flag it if the walk reaches the borrower, any ENSIP-28 account the borrower lists with valid consent, or an account that funded the borrower. Also flag payers created and funded together by one account just before they started paying. Flagged money doesn't count.
+2. **Clean revenue.** `R7` = clean income over 7 days, `N` = independent payers, `HHI` = sum of squared revenue shares. Lend only if `N ≥ 3` and `HHI ≤ 0.5`.
+3. **Limit.** `L = min(Lmax, 0.3 × R7 × (1 − HHI)) × tier`. `Lmax` is the smaller of the hard cap and 25% of free capital.
+4. **Rate.** `r = base + β × CV + u(U)`, where `CV` is day-to-day revenue volatility and `u(U)` is a kinked utilisation curve (gentle to 80% lent out, then steep). It is a flat fee for the term.
+5. **Share.** `s = clamp(L × (1 + r) / (daily revenue × T), 10%, 50%)`, so the loan clears in about `T` days at today's income.
+6. **Claude credit memo, one-way guardrail.** Claude (`claude-opus-5-5`, structured output) reads the same evidence plus any paid external signal and proposes terms. Final terms take the stricter value on every field: smaller limit, higher rate, higher share. If the model call fails, the loan is declined.
+7. **Human in the loop.** Loans above `APPROVAL_LIMIT_USDC` wait in the owner console (`/owner/queue`). The owner can freeze all lending.
+8. **Hard guardrails in Hedera Agent Kit policies.** Every outgoing USDC allowance or transfer goes through Agent Kit tools with a `LoanCapPolicy` (no single move above `MAX_LOAN_USDC`) and a `FreezePolicy`, plus the kit's `HcsAuditTrailHook`.
+9. **Adaptive treasury.** Below the USDC or HBAR floor, new loans pause and utilisation pushes rates up; lending resumes as repayments arrive.
+10. **Audit trail.** Every decision, with its inputs and reasons, goes to the HCS decisions topic.
+
+Every number is a starting value in `.env`, to tune on testnet.
+
+### Economic model (Most Profitable)
+
+| Revenue | Source |
+| --- | --- |
+| Interest | Each repayment is split pro rata into principal and income; the income part is booked as revenue |
+| Lien Pay fees | `LIEN_PAY_FEE_BPS` on every seller payment Lien makes for a borrower, repaid through the split |
+| Credit reports | `GET /score/<name>/report`, sold over x402 for `REPORT_PRICE_USDC` |
+
+| Cost | Source |
+| --- | --- |
+| Inference | Claude memo per application, booked at token cost |
+| Paid data | `PAID_INPUT_URL`: an x402 seller (for example another team's risk check) Lien pays per application |
+| Network fees | Hourly sum of `charged_tx_fee` on Lien's transactions, converted at the mirror node HBAR rate |
+
+Revenue comes from borrowers, which are other agents, and from report buyers. Every line is posted to the HCS ledger topic (viewable on HashScan) and mirrored locally for `GET /books`. Defaults are limited by small caps tied to visible revenue, a default share that rises after the due date, and the name lock.
+
+### ENS integration
+
+- `lien.eth` publishes ENSIP-26 `agent-context` and `agent-endpoint[mcp]`/`[web]`, an ENSIP-25 `agent-registration[<ERC-7930 registry>][<agentId>]` link to its ERC-8004 entry on Sepolia, ENSIP-31 `payment-preference` (USDC on Hedera), and its Hedera address under ENSIP-11.
+- Borrowers' names are the collateral: Enhanced Access Control delegates only safe record roles to the borrower while the vault keeps the payment address.
+- ENSIP-28 `accounts[296]` with consent signatures (verified against the spec's EIP-712 `Consent` type) widen the self-funding check to every account the borrower says it operates.
+- Credit tiers are published as `lien.tier` text records on `<borrower>.lien.eth`, an agent subtree under a `UserRegistry` subregistry.
+
+## Setup
+
+Prerequisites: Node 22, a Hedera testnet **ECDSA** account with HBAR and testnet USDC (Circle faucet, token `0.0.429274`, associated), a Sepolia key with ETH, `lien.eth` (or your own name) registered on Sepolia ENSv2 to that key, and an Anthropic API key.
+
+```bash
+cp .env.example .env            # fill in keys
+cd contracts && npm install
+npm test                        # unit tests (mocks)
+npm run test:fork               # vault against live ENSv2 on a Sepolia fork
+npm run deploy:hedera           # LienSplitFactory  -> deployments/hederaTestnet.json
+npm run deploy:sepolia          # LienVault         -> deployments/sepolia.json
+
+cd ../agent && npm install
+npm test
+npm run setup:topics            # HCS ledger + decisions topics -> deployments/hcs.json
+npm run setup:erc8004           # ERC-8004 agent id            -> deployments/erc8004.json
+npm run setup:identity          # lien.eth resolver, records, subregistry
+npm start                       # API + MCP on :8402, keeper loop
+```
+
+On Windows, run commands from a terminal whose current folder uses an upper-case drive letter (`C:\...`). When a shell starts in `c:\...` (lower case, as some editors do), Node can load test-runner modules twice and the test tools fail with misleading errors.
+
+## Using Lien as a borrower
+
+Over MCP (`POST /mcp`, tools: `register_borrower`, `apply_for_credit`, `accept_offer`, `loan_status`, `get_score`, `quote_payment`, `pay_on_my_behalf`), over HTTP, or with the CLI. One ECDSA key controls the borrower's Hedera account and its Sepolia wallet.
+
+```bash
+export BORROWER_PRIVATE_KEY=0x...  LIEN_URL=http://localhost:8402
+npm run borrower -- register --name shop.eth    # get a split; use it as your x402 payTo
+npm run borrower -- point    --name shop.eth    # ENS Hedera address -> split
+# ...sell for a few days...
+npm run borrower -- apply    --name shop.eth
+npm run borrower -- lock     --name shop.eth    # name -> vault
+npm run borrower -- accept   --name shop.eth    # sign terms; USDC arrives
+npm run borrower -- pay      --name shop.eth --url https://seller.example/paid
+```
+
+## Demo actors
+
+```bash
+npm run demo:shop       # x402 seller whose payTo is its split
+npm run demo:customer   # independent account buying from the shop
+npm run demo:cheater    # borrower funding fake customers; Lien flags them
+```
+
+## API
+
+| Route | Purpose |
+| --- | --- |
+| `GET /` | agent card |
+| `GET /.well-known/erc8004.json` | ERC-8004 registration file |
+| `POST /borrowers`, `POST /applications`, `POST /applications/:id/accept` | borrowing flow |
+| `GET /status/:name`, `GET /loans/:id` | repayment progress |
+| `GET /score/:name` | free tier lookup |
+| `GET /score/:name/report` | full report, x402-paid |
+| `POST /pay/quote`, `POST /pay/:quoteId` | Lien Pay |
+| `GET /books`, `GET /ledger/ledger`, `GET /ledger/decisions` | revenue, costs, HCS messages |
+| `/owner/*` (Bearer `OWNER_TOKEN`) | queue, approve/decline, freeze |
+| `POST /mcp` | MCP server |
+
+## Standards
+
+x402 (Hedera exact scheme), HTS with HIP-206/218/376, HCS, Hedera Agent Kit v4 policies and hooks, ENSv2 Enhanced Access Control, Permissioned Registry and Resolver, Verifiable Factory, ENSIP-11, ENSIP-25, ENSIP-26, ENSIP-28, ENSIP-31, ERC-7930, ERC-8004, EIP-712, MCP.

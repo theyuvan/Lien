@@ -1,0 +1,150 @@
+import { getAddress } from "viem";
+import { config } from "./config.js";
+import type { Lien } from "./lien.js";
+import { Mirror } from "./hedera/mirror.js";
+import { writeScore } from "./ens/identity.js";
+import { fmtUsdc } from "./util/units.js";
+import { log } from "./log.js";
+
+const now = () => Math.floor(Date.now() / 1000);
+
+/**
+ * Runs every KEEPER_INTERVAL_SEC:
+ *  - calls distribute() on every split holding USDC, books the repayment and Lien's interest
+ *  - closes repaid loans: signs LoanClosed, releases the name, updates the ENS credit tier
+ *  - marks overdue loans (the split switches to the default share by itself)
+ *  - cancels offers whose borrower never locked the name
+ * Every hour it books Hedera network fees as a cost and posts a treasury snapshot.
+ */
+export class Keeper {
+  private mirror = new Mirror();
+  private running = false;
+  private timer?: NodeJS.Timeout;
+
+  constructor(private lien: Lien) {}
+
+  start() {
+    const tick = async () => {
+      if (this.running) return;
+      this.running = true;
+      try {
+        await this.tick();
+      } catch (e) {
+        log.error("keeper tick failed", e);
+      } finally {
+        this.running = false;
+      }
+    };
+    void tick();
+    this.timer = setInterval(tick, config().KEEPER_INTERVAL_SEC * 1000);
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+  }
+
+  async tick() {
+    // Loans repaid on chain whose name release failed earlier: retry.
+    for (const l of this.lien.store.loans("repaid")) await this.close(l.loan_id);
+    await this.collect();
+    await this.expireOffers();
+    await this.hourly();
+  }
+
+  private async collect() {
+    const { store, splits, books } = this.lien;
+    const usdcId = config().USDC_TOKEN_ID;
+    for (const b of store.borrowers()) {
+      const balance = await this.mirror.tokenBalance(b.split_contract_id, usdcId).catch(() => 0n);
+      const loan = store.loansFor(b.evm).find((l) => l.status === "open");
+      if (balance > 0n) {
+        const { tx, event, repaid } = await splits.distribute(getAddress(b.split_evm));
+        const toLender = event?.toLender ?? 0n;
+        if (loan && toLender > 0n) {
+          // Split each repayment pro rata between principal and Lien's income (interest + Lien Pay fees).
+          const totalDebt = BigInt(loan.debt) + BigInt(loan.drawn_total);
+          const income = BigInt(loan.interest) + BigInt(loan.fees_total);
+          const incomePart = (toLender * income) / totalDebt;
+          const feePart = income === 0n ? 0n : (incomePart * BigInt(loan.fees_total)) / income;
+          const interestPart = incomePart - feePart;
+          const repaidTotal = BigInt(loan.repaid_total) + toLender;
+          store.setLoan(loan.loan_id, { repaid_total: repaidTotal.toString() });
+          await books.post({
+            kind: "repayment",
+            loanId: loan.loan_id,
+            amount: toLender.toString(),
+            principalPart: (toLender - incomePart).toString(),
+            interestPart: incomePart.toString(),
+            debtLeft: (event?.debtLeft ?? 0n).toString(),
+            tx,
+          });
+          await books.revenue("interest", interestPart, tx, b.ens_name);
+          await books.revenue("lien-pay-fee", feePart, tx, b.ens_name);
+          log.info(`repayment ${fmtUsdc(toLender)} USDC on loan ${loan.loan_id}`, { debtLeft: fmtUsdc(event?.debtLeft ?? 0n) });
+        }
+        if (loan && repaid) await this.close(loan.loan_id);
+      } else if (loan) {
+        // Debt may already be zero (e.g. repaid in a distribute someone else called).
+        const s = await splits.read(getAddress(loan.split_evm));
+        if (s.debt === 0n && s.loanId.toString() === loan.loan_id) await this.close(loan.loan_id);
+        else if (s.debt > 0n && now() > loan.due_at && store.get(`overdue:${loan.loan_id}`) !== "1") {
+          store.set(`overdue:${loan.loan_id}`, "1");
+          await books.post({ kind: "loan.default", loanId: loan.loan_id, debtLeft: s.debt.toString() });
+          log.warn(`loan ${loan.loan_id} is overdue; split now takes ${s.defaultShareBps / 100}%`);
+        }
+      }
+    }
+  }
+
+  private async close(loanId: string) {
+    const { store, vault, books } = this.lien;
+    const loan = store.loan(loanId)!;
+    if (loan.status === "closed") return;
+    if (loan.status !== "repaid") {
+      store.setLoan(loanId, { status: "repaid", closed_at: now(), on_time: now() <= loan.due_at ? 1 : 0 });
+    }
+    const onTime = store.loan(loanId)!.on_time;
+    let releaseTx: string | undefined;
+    try {
+      releaseTx = (await vault.release(BigInt(loanId))).hash;
+    } catch (e) {
+      log.error(`release of ${loan.ens_name} failed; will retry`, e);
+      return;
+    }
+    store.setLoan(loanId, { status: "closed" });
+    await books.post({ kind: "loan.closed", loanId, totalRepaid: loan.repaid_total, releaseTx });
+    const score = this.lien.score(loan.ens_name);
+    await writeScore(loan.ens_name, score).catch((e) => log.warn("score record write failed", (e as Error).message));
+    log.info(`loan ${loanId} closed; ${loan.ens_name} released`, { onTime: !!onTime, tier: score.tier });
+  }
+
+  private async expireOffers() {
+    const { store } = this.lien;
+    for (const l of store.loans("awaiting-lock")) {
+      if (now() > l.deadline + 3600) {
+        store.setLoan(l.loan_id, { status: "cancelled" });
+        store.setApplication(l.application_id, { status: "expired" });
+        log.info(`offer for loan ${l.loan_id} expired`);
+      }
+    }
+  }
+
+  private async hourly() {
+    const { store, books } = this.lien;
+    const last = Number(store.get("fees_checkpoint") ?? "0");
+    const t = now();
+    if (t - last < 3600) return;
+    const c = config();
+    const since = last || t - 3600;
+    // Network fees Lien paid: every transaction whose id starts with Lien's account.
+    const txs = await this.mirror.transactions(c.LIEN_ACCOUNT_ID, { sinceSec: since, untilSec: t, maxPages: 20 });
+    const tinybar = txs.filter((x) => x.transaction_id.startsWith(`${c.LIEN_ACCOUNT_ID}-`)).reduce((s, x) => s + BigInt(x.charged_tx_fee), 0n);
+    if (tinybar > 0n) {
+      const usd = (Number(tinybar) / 1e8) * (await this.mirror.usdPerHbar());
+      await books.cost("hedera-fees", tinybar, usd, `fees:${since}-${t}`, `${txs.length} transactions`);
+    }
+    const snap = await this.lien.treasury.snapshot();
+    await books.post({ kind: "treasury", usdc: snap.usdcBalance.toString(), hbar: snap.hbarTinybar.toString(), utilisation: Math.round(snap.utilisation * 1000) / 1000, paused: snap.paused });
+    store.set("fees_checkpoint", String(t));
+  }
+}
