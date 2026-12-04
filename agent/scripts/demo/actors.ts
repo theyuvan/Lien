@@ -11,7 +11,8 @@ export interface Actor {
   ensName?: string;
 }
 
-export const ACTORS_FILE = path.join(ROOT, "data", "demo-actors.json");
+/** DEMO_ACTORS_FILE lets a run (e.g. the e2e script) use its own fresh cast. */
+export const ACTORS_FILE = process.env.DEMO_ACTORS_FILE ?? path.join(ROOT, "data", "demo-actors.json");
 
 export function loadActors(): Actor[] {
   return fs.existsSync(ACTORS_FILE) ? JSON.parse(fs.readFileSync(ACTORS_FILE, "utf8")) : [];

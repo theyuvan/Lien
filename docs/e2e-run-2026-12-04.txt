@@ -1,0 +1,191 @@
+
+Lien end-to-end run 2026-12-04T12-35-19-410Z
+Lien API http://localhost:8402   Hedera testnet   ENS Sepolia (ENSv2)   actors data\e2e-actors-2026-12-04T12-35-19-410Z.json
+
+━━━ 1. Lien's own identity: lien.eth, ERC-8004, HCS books
+    [ENSv2 Universal Resolver] [ENSIP-26] [ENSIP-25] [ENSIP-31] [ENSIP-11] [ERC-8004] [Hedera HCS]
+    lien.eth                   https://sepolia.app.ens.domains/lien.eth
+    owner                      0x8D582459C80cE1c5a4C19646F40114d7e7467101
+    resolver (PermissionedResolver) 0xe7B748499aeb53465e6fdE2A18d0fe7482B12169
+    agent-endpoint[mcp]        http://localhost:8402/mcp
+    agent-context              # lien.eth …
+    ENSIP-25 link              agent-registration[0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e][11603] = 1
+    ENSIP-31 payment-preference 0x00010000020128140000000000000000000000000000000000068cda
+    ENSIP-11 Hedera address    0x8d582459c80ce1c5a4c19646f40114d7e7467101
+    fleet subregistry          0x421F115d38c1f5F845D5B3A2eD1119444Df78F82  (agent 0x1cc85C5c93F90AB5c0c06CaE9dd98832b27DD002)
+    ERC-8004 agent             #11603 owner 0x8D582459C80cE1c5a4C19646F40114d7e7467101
+    ERC-8004 agentURI          http://localhost:8402/.well-known/erc8004.json
+    HCS ledger topic           https://hashscan.io/testnet/topic/0.0.11727293
+    HCS decisions topic        https://hashscan.io/testnet/topic/0.0.11727294
+    Lien account               https://hashscan.io/testnet/account/0.0.7098247  USDC 12.138984
+
+━━━ 2. Fresh cast: shop agent, 3 customers, cheater (Hedera accounts + ENSv2 names)
+    [Hedera accounts (ECDSA alias)] [HTS USDC] [ENSv2 ETHRegistrar commit/register]
+    shop: Hedera 0.0.11728481 / EVM 0x45141d775c321d94d22733ad665ac3dd3c637832
+    register lienshop-aecc.eth  https://sepolia.etherscan.io/tx/0x7eca03263129ed5d17936c97e542f59e2612ee7dea19f34ad70c4c961b29a82a
+    shop: lienshop-aecc.eth registered
+    customer1: 0.0.11728522 with 1.5 USDC
+    customer2: 0.0.11728523 with 1.5 USDC
+    customer3: 0.0.11728525 with 1.5 USDC
+    cheater: Hedera 0.0.11728526 / EVM 0x97fbb0484e9e1be68006cb9c640541441f037097
+    register liencheat-aecc.eth  https://sepolia.etherscan.io/tx/0xa917a5b0fc0134386a4f0928e043a4f80693a7600ae1570923a2aa50d8930947
+    cheater: liencheat-aecc.eth registered
+    shop 0.0.11728481          https://hashscan.io/testnet/account/0.0.11728481  lienshop-aecc.eth
+    customer 0.0.11728522      https://hashscan.io/testnet/account/0.0.11728522
+    customer 0.0.11728523      https://hashscan.io/testnet/account/0.0.11728523
+    customer 0.0.11728525      https://hashscan.io/testnet/account/0.0.11728525
+    cheater 0.0.11728526       https://hashscan.io/testnet/account/0.0.11728526  liencheat-aecc.eth
+
+━━━ 3. lienshop-aecc.eth registers with Lien: gets its payment split
+    [Hedera smart contract (LienSplitFactory)] [HIP-206 token association] [Hedera HCS]
+    │ [lienshop-aecc.eth 0x45141d775C321d94d22733AD665ac3dd3c637832]
+    │ {
+    │   "ensName": "lienshop-aecc.eth",
+    │   "hederaAccount": "0.0.11728481",
+    │   "split": {
+    │     "evm": "0xa318BA6EA527dc16f0eDf1eF78d2EA2C2709cb8D",
+    │     "contractId": "0.0.11728544",
+    │     "tx": "0x836a9bba235737abf73a0e252e5ca41feb2e6e78c657e193032cde38459c703f"
+    │   },
+    │   "payTo": "0.0.11728544",
+    │   "next": [
+    │     "Use 0.0.11728544 as payTo for every x402 route you sell. Only revenue through the split counts as credit history.",
+    │     "Set your ENS address record for coin type 2147483944 (Hedera, ENSIP-11) to 0xa318BA6EA527dc16f0eDf1eF78d2EA2C2709cb8D.",
+    │     "Optionally set payment-preference (ENSIP-31) to 0x00010000020128140000000000000000000000000000000000068cda (USDC on Hedera).",
+    │     "List any other accounts you operate under ENSIP-28 accounts[296] with consent proofs; Lien checks them for self-funding.",
+    │     "After a few days of customer payments, call apply_for_credit."
+    │   ]
+    │ }
+    split contract (x402 payTo) 0.0.11728544  https://hashscan.io/testnet/contract/0.0.11728544
+    createSplit tx             https://hashscan.io/testnet/transaction/1796388034.979129104
+    split associated with USDC true
+
+━━━ 4. lienshop-aecc.eth points its ENS name at the split
+    [ENSv2 VerifiableFactory] [ENSv2 PermissionedResolver] [ENSIP-11]
+    │ [lienshop-aecc.eth 0x45141d775C321d94d22733AD665ac3dd3c637832]
+    │ lienshop-aecc.eth has no resolver; deploying a PermissionedResolver for it
+    │ resolver 0x0b905Bc0D8fD13fF5DFE9d56880C94f482c4F521 attached (tx 0xd26ae864d1998b3e5b0ad1cb17ee777adcda890d55e101bbbf04459fe3268913)
+    │ ENS Hedera address of lienshop-aecc.eth now points at the split 0xa318BA6EA527dc16f0eDf1eF78d2EA2C2709cb8D (tx 0x3974b853819a02c9a49f1ad8ce1bfece248799f91206dbb54dbbcd9748c564b1)
+    https://sepolia.etherscan.io/tx/0xd26ae864d1998b3e5b0ad1cb17ee777adcda890d55e101bbbf04459fe3268913
+    https://sepolia.etherscan.io/tx/0x3974b853819a02c9a49f1ad8ce1bfece248799f91206dbb54dbbcd9748c564b1
+    resolves: Hedera address   0xa318BA6EA527dc16f0eDf1eF78d2EA2C2709cb8D  (= split 0xa318BA6EA527dc16f0eDf1eF78d2EA2C2709cb8D)
+
+━━━ 5. Shop opens for business; 3 customers buy 15 times over x402
+    [x402 (Hedera exact scheme)] [x402.org facilitator] [HTS USDC]
+    waiting: shop answering 402 .(5s)
+    payments settled           15 (each a USDC transfer customer -> split, fee paid by the facilitator)
+    https://hashscan.io/testnet/transaction/1796388096.416867104
+    https://hashscan.io/testnet/transaction/1796388098.456966547
+    https://hashscan.io/testnet/transaction/1796388100.016929176
+    … and 12 more
+    waiting: keeper distribute() to the shop (no loan yet: 100% to shop) ..(13s)
+    shop USDC                  1.5
+
+━━━ 6. Fleet: keeper spawns the shop's subname under lien.eth
+    [ENSv2 subregistry (UserRegistry)] [EAC per-record roles (fleet hot key)] [ENSIP-11]
+    waiting: lienshop-aecc.lien.eth to exist (0s)
+    lienshop-aecc.lien.eth     https://sepolia.app.ens.domains/lienshop-aecc.lien.eth
+    pays to (Hedera addr)      0xa318BA6EA527dc16f0eDf1eF78d2EA2C2709cb8D
+    lien.tier / status         D / active
+
+━━━ 7. Shop applies for credit
+    [Hedera mirror node (live data)] [funding-graph self-funding check] [Gemini credit memo] [Hedera HCS decision log] [LienVault.expectLock (Sepolia)]
+    verdict                    approve
+    · R7 1500000 from 3 payers, HHI 0.33, CV 2.45
+    · limit = min(359746, 0.3 × R7 × (1 − HHI) × tier D)
+    · rate 1567 bps = base 300 + vol + utilisation 17%
+    · LLM: High revenue concentration volatility with all clean revenue arriving in a single day
+    · LLM: New borrower with zero prior repayment history
+    memo: The applicant demonstrates clean independent revenue from three distinct payers verified by the rule engine. Although activity is concentrated into a single day and history is absent, the rules already price volatility and the principal remains a small fraction of clean revenue. Therefore, the proposed terms are approved as written.
+    offer                      0.24 USDC, fee 0.037608, repay 0.277608, 18.51% of each sale
+    vault.expectLock tx        https://sepolia.etherscan.io/tx/0xce8c5b84691a756f0f01f1b77d2927d0e3ac5a6acff2f9c89f3d26159b895787
+
+━━━ 8. Shop moves its name into the vault (the collateral)
+    [ENSv2 PermissionedRegistry ERC-1155 transfer] [LienVault]
+    │ [lienshop-aecc.eth 0x45141d775C321d94d22733AD665ac3dd3c637832]
+    │ lienshop-aecc.eth moved into the vault (tx 0x4d9cb8fa9492edddad60dbc0cbdbab5fb82a4bf7bb777eee86461c3622173901)
+    safeTransferFrom tx        https://sepolia.etherscan.io/tx/0x4d9cb8fa9492edddad60dbc0cbdbab5fb82a4bf7bb777eee86461c3622173901
+    name owner now             0x14Ea011fafcB97f65Dc2D2E9320315e080959762  (vault 0x14Ea011fafcB97f65Dc2D2E9320315e080959762)
+
+━━━ 9. Shop signs the terms; Lien disburses
+    [EIP-712] [LienVault.activate (VerifiableFactory resolver)] [Hedera Agent Kit + LoanCapPolicy] [LienSplit.openLoan (HTS transferFrom)] [Hedera HCS]
+    │ [lienshop-aecc.eth 0x45141d775C321d94d22733AD665ac3dd3c637832]
+    │ {
+    │   "loanId": "1796388162003",
+    │   "status": "open",
+    │   "disbursedUsdc": "0.24",
+    │   "tx": "0x218924795ab22d2532b573c4e53aadb3c35e9b5347e968dae595f2539a547a93",
+    │   "lockResolver": "0xe984E952091dDf5DCad244f911B88e68C2443eA6"
+    │ }
+    openLoan tx (USDC moves here) https://hashscan.io/testnet/transaction/1796388206.636883104
+    lock resolver              0xe984E952091dDf5DCad244f911B88e68C2443eA6  https://sepolia.etherscan.io/address/0xe984E952091dDf5DCad244f911B88e68C2443eA6
+    vault status               Locked
+    name resolves (Hedera)     0xa318BA6EA527dc16f0eDf1eF78d2EA2C2709cb8D  lien.status=locked
+    Agent Kit audit on HCS (#11): Agent executed tool approve_token_allowance_tool on with params { "transactionMemo": "Lien loan 1796388162003", "tokenApprovals": [ "[object…
+    shop USDC after loan       1.74
+
+━━━ 10. While locked: per-record delegation (Enhanced Access Control)
+    [ENSv2 EAC grantSetterRoles] [ENSIP-26]
+    ALLOWED  agent-endpoint[mcp]    https://sepolia.etherscan.io/tx/0x0235f5e3fc796f5d6221bc12419b7125ab463239f53b453f20daff05b631fb4b
+    DENIED   lien.status            (not delegated to the shop)
+    DENIED   com.twitter            (not delegated to the shop)
+    roles(keccak('agent-endpoint[mcp]')) 16
+    roles(keccak('lien.status')) 0
+    agent-endpoint[mcp] resolves https://shop.example/mcp
+
+━━━ 11. More sales repay the loan automatically
+    [x402] [LienSplit.distribute()] [Hedera HCS ledger]
+    payments settled           18
+    waiting: keeper: repayment, LoanClosed signature, name released ..........(74s)
+    loan                       closed, repaid 0.277608 USDC, vault Released
+    HCS #31 repayment          0.24063 USDC (interest 0.032598)  https://hashscan.io/testnet/transaction/1796388321.230293343
+    HCS #32 revenue            interest 0.032598 USDC
+    HCS #33 repayment          0.036978 USDC (interest 0.005009)  https://hashscan.io/testnet/transaction/1796388381.821120726
+    HCS #34 revenue            interest 0.005009 USDC
+    HCS #35 loan.closed        release tx https://sepolia.etherscan.io/tx/0x70e985f446ee997e2702bfbd0dcca5aed34a449b7b280e0752a318a5acaa05aa
+
+━━━ 12. After release: name back with the shop, fleet record updated
+    [ENSv2 registry] [EAC revoke] [fleet subtree]
+    name owner                 0x45141d775C321d94d22733AD665ac3dd3c637832  (shop 0x45141d775c321d94d22733ad665ac3dd3c637832)
+    resolver restored          0x0b905Bc0D8fD13fF5DFE9d56880C94f482c4F521
+    per-record grant revoked   roles = 0
+    waiting: lienshop-aecc.lien.eth updated to repaid ...(16s)
+    lienshop-aecc.lien.eth     tier C, on-time 1, status repaid
+
+━━━ 13. Cheater liencheat-aecc.eth fakes revenue and applies
+    [funding-graph walk on the mirror node] [Hedera HCS decision log]
+    cheater split              0.0.11728627
+    fake customer 0.0.11728628 paid 0.3 USDC to 0.0.11728627
+    fake customer 0.0.11728630 paid 0.3 USDC to 0.0.11728627
+    fake customer 0.0.11728632 paid 0.3 USDC to 0.0.11728627
+    verdict                    decline
+    · only 0 independent payers (need 3)
+    · revenue too concentrated: HHI 1.00 > 0.5
+    · no clean revenue in the last 7 days
+    · 0.0.11728628 was funded by the borrower (0.0.11728628 <- 0.0.11728526)
+    · 0.0.11728630 was funded by the borrower (0.0.11728630 <- 0.0.11728526)
+    · 0.0.11728632 was funded by the borrower (0.0.11728632 <- 0.0.11728526)
+
+━━━ 14. Lien's books and decisions from this run (all on HCS)
+    [Hedera HCS] [mirror node]
+    ledger #27   borrower.registered  lienshop-aecc.eth -> 0.0.11728544
+    ledger #28   fleet.spawn          lienshop-aecc.lien.eth tier D
+    ledger #29   cost                 inference $0.001025
+    ledger #30   loan.open            loan 1796388162003
+    ledger #31   repayment            loan 1796388162003
+    ledger #32   revenue              interest 0.032598 USDC
+    ledger #33   repayment            loan 1796388162003
+    ledger #34   revenue              interest 0.005009 USDC
+    ledger #35   loan.closed          loan 1796388162003
+    ledger #36   fleet.update         lienshop-aecc.lien.eth tier C
+    ledger #37   borrower.registered  liencheat-aecc.eth -> 0.0.11728627
+    decision #10  lienshop-aecc.eth -> approve
+    decision #11  Agent Kit audit: Agent executed tool approve_token_allowance_tool on with params { "tra
+    revenue / cost (all time)  $0.1766 / $0.6060
+    ledger                     https://hashscan.io/testnet/topic/0.0.11727293
+    decisions                  https://hashscan.io/testnet/topic/0.0.11727294
+
+✔ end-to-end run complete (764s)
+
+
+[exited with code 0]

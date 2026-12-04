@@ -21,6 +21,7 @@ const client = hederaClient();
 const usdc = TokenId.fromString(c.USDC_TOKEN_ID);
 const CUSTOMER_USDC = Number(process.env.CUSTOMER_USDC ?? 2); // per customer
 const CHEATER_USDC = Number(process.env.CHEATER_USDC ?? 2);
+const CUSTOMERS = Number(process.env.CUSTOMERS ?? 3);
 const SEPOLIA_GAS_ETH = process.env.SEPOLIA_GAS_ETH ?? "0.005";
 
 async function createAccount(hbar: number) {
@@ -76,7 +77,7 @@ async function borrower(role: "shop" | "cheater", label: string, usdcAmount: num
 }
 
 await borrower("shop", "lienshop", 0);
-for (let i = have("customer"); i < 3; i++) {
+for (let i = have("customer"); i < CUSTOMERS; i++) {
   const a = await createAccount(5);
   await sendUsdc(a.accountId, CUSTOMER_USDC);
   actors.push({ role: "customer", ...a });
@@ -87,5 +88,5 @@ await borrower("cheater", "liencheat", CHEATER_USDC);
 
 console.log("\nDemo cast:");
 for (const a of loadActors()) console.log(`  ${a.role.padEnd(8)} ${a.accountId.padEnd(14)} ${a.ensName ?? ""}`);
-console.log(`saved to data/demo-actors.json`);
+console.log(`saved to ${process.env.DEMO_ACTORS_FILE ?? "data/demo-actors.json"}`);
 process.exit(0);
