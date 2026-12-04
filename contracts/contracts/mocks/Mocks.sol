@@ -48,6 +48,12 @@ contract MockPermissionedResolver {
         for (uint256 i; i < calls.length; i++) _dispatch(caller, calls[i]);
     }
 
+    /// Like the real resolver, each call runs with the caller's own roles.
+    function multicall(bytes[] calldata data) external returns (bytes[] memory results) {
+        results = new bytes[](data.length);
+        for (uint256 i; i < data.length; i++) _dispatch(msg.sender, data[i]);
+    }
+
     function _dispatch(address caller, bytes calldata data) internal {
         bytes4 sel = bytes4(data[:4]);
         if (sel == this.setAddress.selector) {

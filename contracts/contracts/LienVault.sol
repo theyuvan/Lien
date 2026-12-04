@@ -191,11 +191,14 @@ contract LienVault is EIP712, IERC1155Receiver {
         IPermissionedResolver.Grant[] memory grants = new IPermissionedResolver.Grant[](1);
         grants[0] = IPermissionedResolver.Grant({account: address(this), roleBitmap: ENSv2Roles.RESOLVER_ALL});
 
+        // Initialise with grants only, then write the records as the vault (the role holder), so the
+        // writes never depend on who msg.sender is inside the factory's initialise call.
         lockResolver = factory.deployProxy(
             resolverImpl,
             uint256(keccak256(abi.encode(address(this), loanId))),
-            abi.encodeCall(IPermissionedResolver.initialize, (grants, calls))
+            abi.encodeCall(IPermissionedResolver.initialize, (grants, new bytes[](0)))
         );
+        IPermissionedResolver(lockResolver).multicall(calls);
         IPermissionedResolver(lockResolver).grantRootRoles(BORROWER_RESOLVER_ROLES, l.borrower);
 
         l.lockResolver = lockResolver;
