@@ -2,7 +2,7 @@ import { getAddress } from "viem";
 import { config } from "./config.js";
 import type { Lien } from "./lien.js";
 import { Mirror } from "./hedera/mirror.js";
-import { writeScore } from "./ens/identity.js";
+import { Fleet, fleetName, type FleetRecord } from "./ens/fleet.js";
 import { fmtUsdc } from "./util/units.js";
 import { log } from "./log.js";
 
@@ -18,6 +18,7 @@ const now = () => Math.floor(Date.now() / 1000);
  */
 export class Keeper {
   private mirror = new Mirror();
+  private fleet = new Fleet();
   private running = false;
   private timer?: NodeJS.Timeout;
 
@@ -48,7 +49,54 @@ export class Keeper {
     for (const l of this.lien.store.loans("repaid")) await this.close(l.loan_id);
     await this.collect();
     await this.expireOffers();
+    await this.reconcileFleet().catch((e) => log.error("fleet reconcile failed", e));
     await this.hourly();
+  }
+
+  /**
+   * The fleet's evolutionary loop. Each borrower's subname should exist while it is in good
+   * standing (with its current tier) and be pruned while a loan is overdue. Repaying regrows it.
+   */
+  private async reconcileFleet() {
+    if (!this.fleet.enabled) return;
+    const { store, books } = this.lien;
+    for (const b of store.borrowers()) {
+      const loans = store.loansFor(b.evm);
+      const overdue = loans.find(
+        (l) => l.status === "open" && now() > l.due_at && BigInt(l.repaid_total) < BigInt(l.debt) + BigInt(l.drawn_total),
+      );
+      const state = store.get(`fleet:${b.ens_name}`); // "present" | "pruned" | undefined
+      const name = fleetName(b.ens_name);
+      if (overdue) {
+        if (state === "pruned") continue;
+        const tx = await this.fleet.prune(b.ens_name);
+        store.set(`fleet:${b.ens_name}`, "pruned");
+        await books.post({ kind: "fleet.prune", name, borrower: b.ens_name, reason: `loan ${overdue.loan_id} overdue`, tx: tx ?? "" });
+        log.warn(`fleet: pruned ${name} (loan ${overdue.loan_id} overdue)`);
+        continue;
+      }
+      const h = this.lien.history(b.evm);
+      const record: FleetRecord = {
+        borrowerName: b.ens_name,
+        borrowerEvm: b.evm as `0x${string}`,
+        splitEvm: b.split_evm as `0x${string}`,
+        splitContractId: b.split_contract_id,
+        tier: h.tier,
+        points: h.points,
+        onTime: h.onTime,
+        late: h.late,
+        defaults: h.defaults,
+        status: loans.some((l) => l.status === "open") ? "active" : loans.some((l) => l.status === "closed") ? "repaid" : "active",
+      };
+      const fingerprint = JSON.stringify({ ...record, points: undefined, daysActive: undefined });
+      if (state === "present" && store.get(`fleet-record:${b.ens_name}`) === fingerprint) continue;
+      const { spawned, tx } = await this.fleet.upsert(record);
+      const kind = !spawned ? "fleet.update" : state === "pruned" ? "fleet.regrow" : "fleet.spawn";
+      store.set(`fleet:${b.ens_name}`, "present");
+      store.set(`fleet-record:${b.ens_name}`, fingerprint);
+      await books.post({ kind, name, borrower: b.ens_name, tier: record.tier, tx });
+      log.info(`fleet: ${kind.split(".")[1]} ${name} (tier ${record.tier})`);
+    }
   }
 
   private async collect() {
@@ -114,8 +162,8 @@ export class Keeper {
     store.setLoan(loanId, { status: "closed" });
     await books.post({ kind: "loan.closed", loanId, totalRepaid: loan.repaid_total, releaseTx });
     const score = this.lien.score(loan.ens_name);
-    await writeScore(loan.ens_name, score).catch((e) => log.warn("score record write failed", (e as Error).message));
     log.info(`loan ${loanId} closed; ${loan.ens_name} released`, { onTime: !!onTime, tier: score.tier });
+    // the fleet reconcile in this tick regrows / updates <borrower>.lien.eth with the new tier
   }
 
   private async expireOffers() {

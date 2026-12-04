@@ -48,6 +48,8 @@ const schema = z.object({
   ENS_ETH_REGISTRY: z.string().default(sepoliaDeploy.ethRegistry ?? "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4"),
   ENS_UNIVERSAL_RESOLVER: z.string().default("0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe"),
   LIEN_ENS_NAME: z.string().default("lien.eth"),
+  /** Hot key for the <borrower>.lien.eth fleet; holds only per-record and subname roles. */
+  ENS_AGENT_PRIVATE_KEY: z.string().default(""),
   ERC8004_REGISTRY: z.string().default("0x8004A818BFB912233c491871b3d84c89A494BD9e"),
   ERC8004_AGENT_ID: z.string().default(erc8004Deploy.agentId ?? ""),
 

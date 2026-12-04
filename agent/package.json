@@ -16,7 +16,8 @@
     "demo:cheater": "tsx scripts/demo/cheater.ts",
     "associate": "tsx scripts/associate-usdc.ts",
     "register-name": "tsx scripts/register-ens-name.ts",
-    "demo:setup": "tsx scripts/demo/setup.ts"
+    "demo:setup": "tsx scripts/demo/setup.ts",
+    "setup:fleet": "tsx scripts/setup-fleet.ts"
   },
   "license": "ISC",
   "dependencies": {

@@ -13,6 +13,8 @@
  *   accept    --name x.eth           sign the saved terms and accept (Lien disburses)
  *   status    --name x.eth
  *   pay       --name x.eth --url U   Lien Pay: Lien pays an x402 seller for you
+ *   profile   --key K --value V      write one text record directly on your name's current resolver
+ *                                    (while locked, only the records the vault delegated to you work)
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -168,6 +170,24 @@ switch (cmd) {
   }
   case "status": {
     console.log(JSON.stringify(await call("GET", `/status/${name}`), null, 2));
+    break;
+  }
+  case "profile": {
+    const k = opt("key");
+    const v = opt("value") ?? "";
+    if (!k) throw new Error("--key required");
+    const resolver = await sep.public.readContract({ address: ethRegistry(), abi: registryAbi, functionName: "getResolver", args: [name.split(".")[0]] });
+    if (resolver === zeroAddress) throw new Error(`${name} has no resolver; run point first`);
+    const abi = parseAbi(["function setText(bytes name, string key, string value)"]);
+    try {
+      await sep.public.simulateContract({ account, address: resolver, abi, functionName: "setText", args: [dnsEncode(name), k, v] });
+    } catch {
+      console.log(`DENIED: ${account.address} has no role for text record "${k}" on resolver ${resolver}`);
+      break;
+    }
+    const hash = await sep.wallet.writeContract({ address: resolver, abi, functionName: "setText", args: [dnsEncode(name), k, v] });
+    await sep.public.waitForTransactionReceipt({ hash });
+    console.log(`set ${k} on ${name} via resolver ${resolver} (tx ${hash})`);
     break;
   }
   case "pay": {

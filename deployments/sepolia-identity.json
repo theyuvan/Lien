@@ -1,5 +1,7 @@
 {
   "name": "lien.eth",
   "resolver": "0xe7B748499aeb53465e6fdE2A18d0fe7482B12169",
-  "subregistry": "0x421F115d38c1f5F845D5B3A2eD1119444Df78F82"
+  "subregistry": "0x421F115d38c1f5F845D5B3A2eD1119444Df78F82",
+  "fleetResolver": "0xCa07E2F99dF82fDf4d00475E663B2565ae037e23",
+  "fleetAgent": "0x1cc85C5c93F90AB5c0c06CaE9dd98832b27DD002"
 }

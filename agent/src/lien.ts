@@ -269,7 +269,7 @@ export class Lien {
       termDays: Number(t.termDays),
     };
     const loanId = this.store.nextLoanId();
-    const dueAt = now() + terms.termDays * 86400;
+    const dueAt = now() + Math.floor(terms.termDays * 86400);
     const deadline = now() + 6 * 3600; // borrower has 6h to lock the name and sign
     const fundBy = deadline + 3600;
     const seizeAfter = dueAt + c.SEIZE_GRACE_DAYS * 86400;
