@@ -193,7 +193,10 @@ const txs1 = [...buy1.matchAll(/tx (0\.0\.\d+@\d+\.\d+)/g)].map((m) => m[1]);
 kv("payments settled", `${txs1.length} (each a USDC transfer customer -> split, fee paid by the facilitator)`);
 for (const t of txs1.slice(0, 3)) line(await hashscanTx(t));
 line(DIM(`… and ${txs1.length - 3} more`));
-await waitFor("keeper distribute() to the shop (no loan yet: 100% to shop)", async () => (await usdcOf(reg.split.contractId)) === 0);
+// No loan yet, so Lien doesn't pay gas for this split: the shop sweeps its own income (100% to it).
+const sweepOut = cli("scripts/borrower-cli.ts", ["sweep"]);
+kv("shop sweeps its split", sweepOut.match(/tx (0x[0-9a-f]{64})/)?.[1] ?? sweepOut.trim());
+await waitFor("split emptied to the shop", async () => (await usdcOf(reg.split.contractId)) === 0);
 kv("shop USDC", await usdcOf(S.accountId));
 
 // 6 -------------------------------------------------------------------------------------------

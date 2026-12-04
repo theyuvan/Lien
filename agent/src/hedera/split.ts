@@ -35,8 +35,16 @@ export const splitAbi = parseAbi([
   "event LoanOpened(uint256 indexed loanId, uint256 principal, uint256 debt, uint16 shareBps, uint16 defaultShareBps, uint64 dueAt)",
 ]);
 
-/** Gas for a call whose HTS transfer auto-associates the recipient (a failed 500k call used ~420k inside the transfer). */
-const ASSOCIATING_TRANSFER_GAS = 1_500_000n;
+/**
+ * Hedera charges at least 80% of the gas limit, so every limit here sits about 25% above what the
+ * call really uses on testnet (measured from the mirror node), not at a round "safe" number.
+ *  - a payout that auto-associates a new recipient with USDC: ~800k used
+ *  - a plain payout (distribute / openLoan): ~60-125k used
+ *  - createSplit (contract creation + HTS association): ~1.95M used
+ */
+const ASSOCIATING_TRANSFER_GAS = 1_050_000n;
+const PAYOUT_GAS = 135_000n;
+const CREATE_SPLIT_GAS = 2_450_000n;
 
 export interface SplitState {
   address: Address;
@@ -123,7 +131,7 @@ export class SplitService {
   async createSplit(borrower: Address): Promise<{ address: Address; contractId: string; tx: Hex }> {
     const existing = await this.splitOf(borrower);
     if (existing) return { address: existing, contractId: await this.contractIdWithRetry(existing), tx: "0x" };
-    const tx = await this.evm.wallet.writeContract({ address: this.factory(), abi: splitFactoryAbi, functionName: "createSplit", args: [borrower], gas: 3_000_000n });
+    const tx = await this.evm.wallet.writeContract({ address: this.factory(), abi: splitFactoryAbi, functionName: "createSplit", args: [borrower], gas: CREATE_SPLIT_GAS });
     const receipt = await this.evm.public.waitForTransactionReceipt({ hash: tx });
     if (receipt.status !== "success") throw new Error(`createSplit reverted: ${tx}`);
     const [ev] = parseEventLogs({ abi: splitFactoryAbi, logs: receipt.logs, eventName: "SplitCreated" });
@@ -168,7 +176,7 @@ export class SplitService {
   }
 
   /**
-   * Gas = the relay's estimate plus 30%, but at least `floor`. The relay's estimate leaves out the
+   * Gas = the relay's estimate plus 25%, but at least `floor`. The relay's estimate leaves out the
    * cost of auto-associating a recipient with USDC on its first HTS transfer (several hundred
    * thousand gas), so calls that pay a not-yet-associated account get a high floor. A blanket huge
    * limit everywhere would waste HBAR: Hedera charges for most of the gas limit.
@@ -177,7 +185,7 @@ export class SplitService {
     let gas = floor;
     try {
       const est = await this.evm.public.estimateContractGas({ address, abi: splitAbi, functionName, args, account: this.evm.account } as never);
-      const padded = (est * 13n) / 10n;
+      const padded = (est * 125n) / 100n;
       if (padded > gas) gas = padded;
     } catch {
       /* use the floor */
@@ -201,7 +209,7 @@ export class SplitService {
   }
 
   private async payoutFloor(borrower: Address): Promise<bigint> {
-    return (await this.needsAssociation(borrower)) ? ASSOCIATING_TRANSFER_GAS : 300_000n;
+    return (await this.needsAssociation(borrower)) ? ASSOCIATING_TRANSFER_GAS : PAYOUT_GAS;
   }
 
   async openLoan(split: Address, t: { loanId: bigint; principal: bigint; debt: bigint; shareBps: number; defaultShareBps: number; dueAt: bigint; deadline: bigint }, sig: Hex) {

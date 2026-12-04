@@ -3,7 +3,8 @@ import { config } from "./config.js";
 import type { Lien } from "./lien.js";
 import { Mirror } from "./hedera/mirror.js";
 import { Fleet, fleetName, type FleetRecord } from "./ens/fleet.js";
-import { fmtUsdc } from "./util/units.js";
+import { fmtUsdc, usdc } from "./util/units.js";
+import type { LoanRow } from "./store.js";
 import { log } from "./log.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -99,16 +100,35 @@ export class Keeper {
     }
   }
 
+  /**
+   * Lien pays the gas for every distribute() it calls, so it only calls it when there is a loan to
+   * collect and enough has arrived to be worth it. With no open loan the split owes Lien nothing:
+   * the borrower sweeps its own income (distribute() is open to anyone; `npm run borrower -- sweep`).
+   */
+  private shouldDistribute(loan: LoanRow, balance: bigint): string | null {
+    const c = config();
+    const owed = BigInt(loan.debt) + BigInt(loan.drawn_total) - BigInt(loan.repaid_total);
+    const last = Number(this.lien.store.get(`distributed:${loan.loan_id}`) ?? loan.opened_at ?? 0);
+    if (now() > loan.due_at) return "overdue";
+    if (balance >= usdc(c.MIN_DISTRIBUTE_USDC)) return "threshold";
+    if ((balance * BigInt(loan.share_bps)) / 10_000n >= owed) return "clears the loan";
+    if (now() - last >= c.DISTRIBUTE_MAX_WAIT_SEC) return "max wait";
+    return null;
+  }
+
   private async collect() {
     const { store, splits, books } = this.lien;
     const usdcId = config().USDC_TOKEN_ID;
     for (const b of store.borrowers()) {
-      const balance = await this.mirror.tokenBalance(b.split_contract_id, usdcId).catch(() => 0n);
       const loan = store.loansFor(b.evm).find((l) => l.status === "open");
-      if (balance > 0n) {
+      if (!loan) continue;
+      const balance = await this.mirror.tokenBalance(b.split_contract_id, usdcId).catch(() => 0n);
+      const why = balance > 0n ? this.shouldDistribute(loan, balance) : null;
+      if (why) {
         const { tx, event, repaid } = await splits.distribute(getAddress(b.split_evm));
+        store.set(`distributed:${loan.loan_id}`, String(now()));
         const toLender = event?.toLender ?? 0n;
-        if (loan && toLender > 0n) {
+        if (toLender > 0n) {
           // Split each repayment pro rata between principal and Lien's income (interest + Lien Pay fees).
           const totalDebt = BigInt(loan.debt) + BigInt(loan.drawn_total);
           const income = BigInt(loan.interest) + BigInt(loan.fees_total);
@@ -128,14 +148,24 @@ export class Keeper {
           });
           await books.revenue("interest", interestPart, tx, b.ens_name);
           await books.revenue("lien-pay-fee", feePart, tx, b.ens_name);
-          log.info(`repayment ${fmtUsdc(toLender)} USDC on loan ${loan.loan_id}`, { debtLeft: fmtUsdc(event?.debtLeft ?? 0n) });
+          log.info(`repayment ${fmtUsdc(toLender)} USDC on loan ${loan.loan_id} (${why})`, { debtLeft: fmtUsdc(event?.debtLeft ?? 0n) });
         }
-        if (loan && repaid) await this.close(loan.loan_id);
-      } else if (loan) {
+        if (repaid) {
+          await this.close(loan.loan_id);
+          continue;
+        }
+      }
+      if (balance === 0n || !why) {
         // Debt may already be zero (e.g. repaid in a distribute someone else called).
         const s = await splits.read(getAddress(loan.split_evm));
-        if (s.debt === 0n && s.loanId.toString() === loan.loan_id) await this.close(loan.loan_id);
-        else if (s.debt > 0n && now() > loan.due_at && store.get(`overdue:${loan.loan_id}`) !== "1") {
+        if (s.debt === 0n && s.loanId.toString() === loan.loan_id) {
+          await this.close(loan.loan_id);
+          continue;
+        }
+      }
+      if (now() > loan.due_at && store.get(`overdue:${loan.loan_id}`) !== "1") {
+        const s = await splits.read(getAddress(loan.split_evm));
+        if (s.debt > 0n) {
           store.set(`overdue:${loan.loan_id}`, "1");
           await books.post({ kind: "loan.default", loanId: loan.loan_id, debtLeft: s.debt.toString() });
           log.warn(`loan ${loan.loan_id} is overdue; split now takes ${s.defaultShareBps / 100}%`);
@@ -184,13 +214,19 @@ export class Keeper {
     if (t - last < 3600) return;
     const c = config();
     const since = last || t - 3600;
-    // Network fees Lien paid: every transaction whose id starts with Lien's account.
+    // Network fees Lien paid. Two kinds:
+    //  - native transactions Lien submits itself (HCS, allowances): the id starts with Lien's account
+    //  - EVM calls through the JSON-RPC relay: the relay submits them (its id), but the gas is
+    //    debited from Lien's account, so it shows as Lien's negative HBAR transfer in that tx.
     const txs = await this.mirror.transactions(c.LIEN_ACCOUNT_ID, { sinceSec: since, untilSec: t, maxPages: 20 });
-    const tinybar = txs.filter((x) => x.transaction_id.startsWith(`${c.LIEN_ACCOUNT_ID}-`)).reduce((s, x) => s + BigInt(x.charged_tx_fee), 0n);
-    if (tinybar > 0n) {
-      const usd = (Number(tinybar) / 1e8) * (await this.mirror.usdPerHbar());
-      await books.cost("hedera-fees", tinybar, usd, `fees:${since}-${t}`, `${txs.length} transactions`);
-    }
+    const own = txs.filter((x) => x.transaction_id.startsWith(`${c.LIEN_ACCOUNT_ID}-`));
+    const native = own.reduce((s, x) => s + BigInt(x.charged_tx_fee), 0n);
+    const evm = txs
+      .filter((x) => x.name === "ETHEREUMTRANSACTION" && !x.transaction_id.startsWith(`${c.LIEN_ACCOUNT_ID}-`))
+      .reduce((s, x) => s - BigInt(Math.min(0, x.transfers?.find((tr) => tr.account === c.LIEN_ACCOUNT_ID)?.amount ?? 0)), 0n);
+    const usdPerHbar = native + evm > 0n ? await this.mirror.usdPerHbar() : 0;
+    if (native > 0n) await books.cost("hedera-fees", native, (Number(native) / 1e8) * usdPerHbar, `fees:${since}-${t}`, `${own.length} native transactions`);
+    if (evm > 0n) await books.cost("hedera-gas", evm, (Number(evm) / 1e8) * usdPerHbar, `gas:${since}-${t}`, "EVM gas: splits, loans, distribute()");
     const snap = await this.lien.treasury.snapshot();
     await books.post({ kind: "treasury", usdc: snap.usdcBalance.toString(), hbar: snap.hbarTinybar.toString(), utilisation: Math.round(snap.utilisation * 1000) / 1000, paused: snap.paused });
     store.set("fees_checkpoint", String(t));

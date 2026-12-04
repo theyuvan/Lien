@@ -18,7 +18,7 @@ export type LedgerEntry =
   | { kind: "loan.closed"; loanId: string; totalRepaid: string; releaseTx?: string }
   | { kind: "loan.default"; loanId: string; debtLeft: string }
   | { kind: "revenue"; source: "interest" | "lien-pay-fee" | "report"; amount: string; ref: string; payer?: string }
-  | { kind: "cost"; source: "x402-data" | "inference" | "hedera-fees" | "sepolia-gas" | "lien-pay-seller"; amount: string; usd: number; ref: string; note?: string }
+  | { kind: "cost"; source: "x402-data" | "inference" | "hedera-fees" | "hedera-gas" | "sepolia-gas" | "lien-pay-seller"; amount: string; usd: number; ref: string; note?: string }
   | { kind: "treasury"; usdc: string; hbar: string; utilisation: number; paused: boolean }
   | { kind: "fleet.spawn" | "fleet.regrow" | "fleet.update" | "fleet.prune"; name: string; borrower: string; tier?: string; reason?: string; tx: string };
 

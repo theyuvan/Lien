@@ -26,7 +26,7 @@ export class Books {
   }
 
   async cost(
-    source: "x402-data" | "inference" | "hedera-fees" | "sepolia-gas" | "lien-pay-seller",
+    source: "x402-data" | "inference" | "hedera-fees" | "hedera-gas" | "sepolia-gas" | "lien-pay-seller",
     amount: bigint,
     usd: number,
     ref: string,

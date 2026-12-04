@@ -12,6 +12,8 @@
  *   lock      --name x.eth           move your name into the vault for the saved offer
  *   accept    --name x.eth           sign the saved terms and accept (Lien disburses)
  *   status    --name x.eth
+ *   sweep     --name x.eth           call distribute() on your split yourself (Lien only pays for it
+ *                                    while a loan is open; with no loan, 100% goes to you)
  *   pay       --name x.eth --url U   Lien Pay: Lien pays an x402 seller for you
  *   profile   --key K --value V      write one text record directly on your name's current resolver
  *                                    (while locked, only the records the vault delegated to you work)
@@ -35,7 +37,7 @@ import {
 import { permissionedResolverInitializeSnippet } from "@ensdomains/ensjs-abi/v2/permissionedResolver";
 import { proxyDeployedEventSnippet, verifiableFactoryDeployProxySnippet } from "@ensdomains/ensjs-abi/v2/verifiableFactory";
 import { privateKeyToAccount } from "viem/accounts";
-import { sepolia } from "viem/chains";
+import { hederaTestnet, sepolia } from "viem/chains";
 import { ROOT } from "../src/config.js";
 import { dnsEncode, evmCoinType, labelhash } from "../src/util/ids.js";
 import { actor } from "./demo/actors.js";
@@ -51,7 +53,7 @@ const demo = !process.env.BORROWER_PRIVATE_KEY ? actor(as ?? "shop") : undefined
 const name = opt("name") ?? process.env.BORROWER_ENS_NAME ?? demo?.ensName;
 const key = (process.env.BORROWER_PRIVATE_KEY ?? demo?.key) as Hex | undefined;
 if (!cmd || !name || !key) {
-  console.error("usage: npm run borrower -- <register|point|apply|lock|accept|status|pay> [--as shop|cheater] [--name x.eth] [--url U]");
+  console.error("usage: npm run borrower -- <register|point|apply|lock|accept|status|sweep|pay> [--as shop|cheater] [--name x.eth] [--url U]");
   console.error("(set BORROWER_PRIVATE_KEY for a real borrower, or run `npm run demo:setup` first for the demo actors)");
   process.exit(1);
 }
@@ -167,6 +169,18 @@ switch (cmd) {
     const signature = await account.signTypedData(revive(s.offer.termsTypedData));
     const r = await call("POST", `/applications/${s.applicationId}/accept`, { termsSignature: signature });
     console.log(JSON.stringify(r, null, 2));
+    break;
+  }
+  case "sweep": {
+    const s = load();
+    if (!s.split?.evm) throw new Error("run register first");
+    const hedera = createWalletClient({ chain: hederaTestnet, transport: http(process.env.HEDERA_RPC_URL ?? "https://testnet.hashio.io/api"), account });
+    const hpub = createPublicClient({ chain: hederaTestnet, transport: http(process.env.HEDERA_RPC_URL ?? "https://testnet.hashio.io/api") });
+    const abi = parseAbi(["function distribute() returns (uint256 toLender, uint256 toBorrower)"]);
+    const gas = (await hpub.estimateContractGas({ account, address: s.split.evm, abi, functionName: "distribute" }).catch(() => 100_000n)) * 125n / 100n;
+    const hash = await hedera.writeContract({ address: s.split.evm, abi, functionName: "distribute", gas });
+    const r = await hpub.waitForTransactionReceipt({ hash });
+    console.log(`swept split ${s.split.contractId} (tx ${hash}, ${r.status})`);
     break;
   }
   case "status": {

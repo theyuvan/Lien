@@ -80,6 +80,12 @@ const schema = z.object({
   TREASURY_FLOOR_USDC: num(5),
   TREASURY_FLOOR_HBAR: num(5),
   LIEN_PAY_FEE_BPS: num(200),
+  /** One-off fee on a borrower's first loan; covers deploying its split (~2M gas on Hedera). */
+  SETUP_FEE_USDC: num(0.1),
+  /** The keeper only pays for distribute() on a split with an open loan, and only once this much has
+   *  arrived, the payment would clear the debt, the loan is overdue, or DISTRIBUTE_MAX_WAIT_SEC passed. */
+  MIN_DISTRIBUTE_USDC: num(0.25),
+  DISTRIBUTE_MAX_WAIT_SEC: num(6 * 3600),
 
   // --- Runtime ----------------------------------------------------------------------------------
   PORT: num(8402),

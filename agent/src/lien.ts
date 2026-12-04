@@ -278,6 +278,11 @@ export class Lien {
       defaultShareBps: Number(t.defaultShareBps),
       termDays: Number(t.termDays),
     };
+    // First loan only: a setup fee that pays back the gas Lien spent deploying this borrower's split.
+    const firstLoan = !this.store.loansFor(b.evm).some((l) => l.opened_at !== null);
+    const setupFee = firstLoan ? usdc(c.SETUP_FEE_USDC) : 0n;
+    terms.interest += setupFee;
+    terms.debt += setupFee;
     const loanId = this.store.nextLoanId();
     const dueAt = now() + Math.floor(terms.termDays * 86400);
     const deadline = now() + 6 * 3600; // borrower has 6h to lock the name and sign
@@ -333,6 +338,7 @@ export class Lien {
       loanId: loan.loan_id,
       principalUsdc: fmtUsdc(terms.principal),
       interestUsdc: fmtUsdc(terms.interest),
+      setupFeeUsdc: fmtUsdc(setupFee),
       repayUsdc: fmtUsdc(terms.debt),
       shareOfEachPayment: `${terms.shareBps / 100}%`,
       shareAfterDueDate: `${terms.defaultShareBps / 100}%`,
@@ -377,6 +383,10 @@ export class Lien {
       v = await this.vault.getLoan(loanId);
     }
     if (v.statusName !== "Locked") throw new LienError(`vault status is ${v.statusName}`, 409);
+
+    // Income that reached the split before the loan is the borrower's: pass it through untaxed first.
+    const pending = await this.mirror.tokenBalance(loan.split_contract_id, config().USDC_TOKEN_ID).catch(() => 0n);
+    if (pending > 0n) await this.splits.distribute(getAddress(loan.split_evm));
 
     // Money moves through Agent Kit (policy-capped allowance), then the split opens atomically.
     await this.kit.approveLoanAllowance(loan.split_contract_id, BigInt(loan.principal), `Lien loan ${loan.loan_id}`);
