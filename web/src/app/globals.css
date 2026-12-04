@@ -1,0 +1,173 @@
+@import "tailwindcss";
+
+/* Lien: amber credit terminal. Warm black ground, amber only on what is active, bone at rest,
+   red only for failure. Hairline rules, square corners, no shadows. */
+:root {
+  --ground: #0c0b09;
+  --panel: #110f0c;
+  --panel-2: #17150f;
+  --rule: #2a2620;
+  --rule-strong: #3d382f;
+  --bone: #ece7dc;
+  --bone-2: #b9b2a5; /* secondary text, 9.2:1 on ground */
+  --bone-3: #8a8377; /* tertiary / labels, 5.1:1 on ground */
+  --amber: #ffb000;
+  --amber-2: #c98a00;
+  --amber-wash: #ffb00014;
+  --red: #ff5a4a;
+  --red-wash: #ff5a4a14;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-bone: var(--bone);
+  --color-bone-2: var(--bone-2);
+  --color-bone-3: var(--bone-3);
+  --color-amber: var(--amber);
+  --color-amber-2: var(--amber-2);
+  --color-red: var(--red);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-figures);
+  --font-display: var(--font-display);
+}
+
+html,
+body {
+  background: var(--ground);
+  color: var(--bone);
+}
+
+body {
+  font-family: var(--font-ui), system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss01", "cv11";
+}
+
+/* browser surfaces carry the design too */
+::selection {
+  background: var(--amber);
+  color: var(--ground);
+}
+* {
+  caret-color: var(--amber);
+  scrollbar-color: var(--rule-strong) var(--ground);
+  scrollbar-width: thin;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--ground);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--rule-strong);
+  border: 2px solid var(--ground);
+}
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+a {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+
+/* figures: every number, hash and account is tabular monospace */
+.fig {
+  font-family: var(--font-figures), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "zero", "tnum";
+  letter-spacing: -0.01em;
+}
+
+/* the panel mosaic: hairline-ruled modules, no padding inflation */
+.mosaic {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--rule);
+  border: 1px solid var(--rule);
+}
+.mosaic > * {
+  background: var(--panel);
+  min-width: 0;
+}
+
+/* labels: small, tracked, achromatic; never above a heading as an eyebrow */
+.label {
+  font-family: var(--font-figures), ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bone-3);
+}
+
+/* the blinking phosphor cursor on the command line */
+@keyframes blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+.cursor {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.1em;
+  background: var(--amber);
+  vertical-align: text-bottom;
+  animation: blink 1.1s steps(1) infinite;
+}
+
+/* a new line arriving in a live feed: a brief amber scan, then rest */
+@keyframes arrive {
+  from {
+    background: #ffb00026;
+  }
+  to {
+    background: transparent;
+  }
+}
+.arrive {
+  animation: arrive 1.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* the landing hero entrance: lines type in once, from an already-visible default */
+@keyframes typein {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+.typein {
+  animation: typein 0.38s steps(18, end) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* payment lines on the credit map flow toward the split */
+@keyframes flow {
+  to {
+    stroke-dashoffset: -22;
+  }
+}

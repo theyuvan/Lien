@@ -9,3 +9,9 @@ coverage/
 *.sqlite
 *.sqlite-journal
 data/
+.taste-skill/
+.impeccable/review/
+.impeccable/mocks/
+.impeccable/questions/
+web/.next/
+web/.env.local

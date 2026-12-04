@@ -1,4 +1,4 @@
-import { clamp } from "../util/units.js";
+import { clamp, fmtUsdc } from "../util/units.js";
 import type { RevenueStats } from "./revenue.js";
 
 /**
@@ -67,7 +67,7 @@ export function ruleTerms(stats: RevenueStats, treasury: Treasury, policy: Polic
   const lmax = minBig(policy.maxLoan, BigInt(Math.floor(Number(treasury.freeUsdc) * policy.capitalShare)));
   const fromRevenue = BigInt(Math.floor(policy.limitFactor * Number(stats.r7) * (1 - stats.hhi) * (TIER_MULTIPLIER[tier] ?? 1)));
   const principal = roundCents(minBig(lmax, fromRevenue));
-  if (principal < 100_000n) return { ok: false, reasons: [`limit ${principal} micro-USDC is below the 0.10 USDC minimum`] };
+  if (principal < 100_000n) return { ok: false, reasons: [`limit ${fmtUsdc(principal)} USDC is below the 0.10 USDC minimum`] };
 
   const u = utilisation({ ...treasury, freeUsdc: treasury.freeUsdc - principal, outstanding: treasury.outstanding + principal });
   const rateBps = Math.round(policy.baseRateBps + policy.volRateBps * stats.cv + utilisationRateBps(u));
@@ -79,8 +79,8 @@ export function ruleTerms(stats: RevenueStats, treasury: Treasury, policy: Polic
   const defaultShareBps = Math.max(policy.defaultShareBps, shareBps);
 
   reasons.push(
-    `R7 ${stats.r7} from ${stats.payers} payers, HHI ${stats.hhi.toFixed(2)}, CV ${stats.cv.toFixed(2)}`,
-    `limit = min(${lmax}, ${policy.limitFactor} × R7 × (1 − HHI) × tier ${tier})`,
+    `${fmtUsdc(stats.r7)} USDC clean revenue in 7 days from ${stats.payers} payers (HHI ${stats.hhi.toFixed(2)}, volatility ${stats.cv.toFixed(2)})`,
+    `limit ${fmtUsdc(principal)} USDC = min(${fmtUsdc(lmax)}, ${policy.limitFactor} × revenue × (1 − HHI) × tier ${tier})`,
     `rate ${rateBps} bps = base ${policy.baseRateBps} + vol + utilisation ${(u * 100).toFixed(0)}%`,
   );
   return { ok: true, terms: { principal, rateBps, interest, debt, shareBps, defaultShareBps, termDays: policy.termDays }, reasons };

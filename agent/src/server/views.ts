@@ -17,16 +17,33 @@ import { log } from "../log.js";
  * few seconds does not hammer the mirror node or the Sepolia RPC.
  */
 
-const cache = new Map<string, { at: number; value: Promise<unknown> }>();
+/**
+ * Stale-while-revalidate: within the TTL the cached value is served; after it, the last good
+ * value is still served at once while one refresh runs in the background. Only the very first
+ * request for a key waits for the computation.
+ */
+const cache = new Map<string, { at: number; value?: unknown; pending?: Promise<unknown> }>();
 function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.at < ttlMs) return hit.value as Promise<T>;
-  const value = fn().catch((e) => {
-    cache.delete(key);
-    throw e;
-  });
-  cache.set(key, { at: Date.now(), value });
-  return value;
+  const fresh = hit && hit.value !== undefined && Date.now() - hit.at < ttlMs;
+  if (fresh) return Promise.resolve(hit!.value as T);
+  if (!hit?.pending) {
+    const entry = hit ?? { at: 0 };
+    entry.pending = fn()
+      .then((v) => {
+        entry.value = v;
+        entry.at = Date.now();
+        return v;
+      })
+      .finally(() => {
+        entry.pending = undefined;
+      });
+    // a failed background refresh keeps serving the last good value; never an unhandled rejection
+    entry.pending.catch((e) => log.warn(`view refresh failed (${key})`, (e as Error).message));
+    cache.set(key, entry);
+  }
+  const entry = cache.get(key)!;
+  return entry.value !== undefined ? Promise.resolve(entry.value as T) : (entry.pending as Promise<T>);
 }
 
 const wrap =
@@ -164,9 +181,15 @@ export function mountViews(app: Express, lien: Lien) {
    * Credit map: borrowers, the accounts that paid their splits, and which payers the funding walk
    * flags. Rebuilt at most once a minute (it walks the mirror node).
    */
-  app.get(
-    "/graph",
-    wrap(() =>
+  // Keep the credit map warm: rebuild it in the background so no visitor waits for the walk.
+  const warm = () => void fetchGraph().catch((e) => log.warn("graph warm-up failed", (e as Error).message));
+  setTimeout(warm, 3_000).unref();
+  setInterval(warm, 55_000).unref();
+
+  app.get("/graph", wrap(() => fetchGraph()));
+
+  function fetchGraph() {
+    return (
       cached("graph", 60_000, async () => {
         const since = Math.floor(Date.now() / 1000) - 30 * 86400;
         const nodes: { id: string; kind: "lien" | "borrower" | "payer" | "funder"; label: string; tier?: string; flagged?: boolean; reason?: string }[] = [
@@ -220,9 +243,9 @@ export function mountViews(app: Express, lien: Lien) {
           }
         }
         return { updatedAt: Math.floor(Date.now() / 1000), nodes, links };
-      }),
-    ),
-  );
+      })
+    );
+  }
 
   /** lien.eth, its ERC-8004 entry and the <borrower>.lien.eth fleet, read live through ENSv2. */
   app.get(
