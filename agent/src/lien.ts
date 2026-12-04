@@ -161,7 +161,13 @@ export class Lien {
     const evidence = {
       applicant: b.ens_name,
       revenue: { r7: stats.r7, payers: stats.payers, hhi: stats.hhi, cv: stats.cv, daily: stats.daily, excludedSelfFunded: stats.excluded },
-      selfFunding: { flagged: flags, borrowerFunders: funding.borrowerFunders },
+      selfFunding: {
+        method: "every payer's incoming transfers traced back 2 hops on the Hedera mirror node; borrower, its ENSIP-28 accounts and its funders checked; timing clusters checked",
+        payersTraced: firstPaid.size,
+        independentPayers: funding.clean.size,
+        flagged: flags,
+        borrowerFunders: funding.borrowerFunders,
+      },
       ens: { agentContext: profile.agentContext?.slice(0, 500), mcp: profile.mcp, hederaPaymentAddress: profile.hederaPaymentAddress, ensip28Accounts: profile.ownedAccounts.verified, checks: nameChecks },
       history: hist,
       treasury: { free: treasury.freeUsdc, outstanding: treasury.outstanding, utilisation: treasury.utilisation, paused: treasury.paused },

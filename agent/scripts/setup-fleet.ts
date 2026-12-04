@@ -19,7 +19,7 @@ import { ROOT, config, HEDERA_CHAIN_ID } from "../src/config.js";
 import { sepoliaClients, ensAddresses } from "../src/ens/client.js";
 import { identity, saveIdentity } from "../src/ens/identity.js";
 import { FLEET_TEXT_KEYS } from "../src/ens/fleet.js";
-import { writeRecords } from "../src/ens/records.js";
+import { EnsRecords, writeRecords } from "../src/ens/records.js";
 import { evmCoinType, labelhash } from "../src/util/ids.js";
 
 const RESOLVER_SET_ADDRESS = 1n << 0n;
@@ -115,6 +115,19 @@ for (const f of borrowerFiles) {
   if (current !== "0x0000000000000000000000000000000000000000" && current.toLowerCase() !== fleetResolver.toLowerCase()) {
     await send(`move ${label}.${c.LIEN_ENS_NAME} to fleet resolver`, await wallet.writeContract({ address: id.subregistry, abi: registryAbi, functionName: "setResolver", args: [labelhash(label), fleetResolver] }));
   }
+}
+
+// Before the fleet resolver existed, score records for <label>.lien.eth were written on lien.eth's own
+// resolver. ENSv2 falls back to the parent's resolver for an unregistered subname, so those leftovers
+// would still answer after a prune. Clear them.
+const LEGACY_KEYS = ["lien.tier", "lien.score", "lien.borrower", "lien.loans.ontime", "lien.loans.defaults", "lien.report"];
+for (const f of borrowerFiles) {
+  const label = f.replace(/^borrower-/, "").replace(/\.json$/, "").split(".")[0];
+  const sub = `${label}.${c.LIEN_ENS_NAME}`;
+  const stale = await new EnsRecords().text(sub, "lien.tier").catch(() => null);
+  const onParent = stale && (await pub.readContract({ address: id.subregistry, abi: registryAbi, functionName: "getResolver", args: [label] })) === "0x0000000000000000000000000000000000000000";
+  const res = await writeRecords(id.resolver, sub, { texts: Object.fromEntries(LEGACY_KEYS.map((k) => [k, ""])) });
+  if (res) console.log(`cleared legacy records for ${sub} on lien.eth's resolver${onParent ? " (they were answering for the pruned name)" : ""}: ${res.hash}`);
 }
 
 // lien.eth says where its fleet lives

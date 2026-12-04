@@ -34,6 +34,8 @@ You receive the evidence the rule engine used and the terms it proposes. Your jo
 - Only rely on the evidence given. Do not invent facts.
 - If the evidence supports the rule terms, return them unchanged. Tighten them when you see a specific risk the rules did not already price, and say which.
 - Decline only for a concrete red flag: signs of fraud, self-dealing, or income that is disappearing.
+- To call revenue staged or self-dealt you must name the specific payer and the evidence. Timing alone (for example all revenue in one day, or a borrower active for less than a day) is not evidence: the funding check in selfFunding has already traced every payer, and the rules already price volatility.
+- A borrower that has repaid earlier Lien loans on time (history.onTime) has shown that its revenue reaches Lien.
 Keep the memo short and plain.`;
 
 const evidenceText = (evidence: Record<string, unknown>) =>
@@ -65,6 +67,7 @@ async function geminiMemo(evidence: Record<string, unknown>): Promise<MemoResult
           contents: evidenceText(evidence),
           config: {
             systemInstruction: SYSTEM,
+            temperature: 0, // same evidence, same answer
             responseMimeType: "application/json",
             responseJsonSchema: z.toJSONSchema(MemoSchema),
           },

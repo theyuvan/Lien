@@ -142,7 +142,8 @@ switch (cmd) {
   }
   case "apply": {
     const r = await call("POST", "/applications", { ensName: name });
-    if (r.offer) save({ applicationId: r.applicationId, offer: r.offer });
+    // keep only the latest offer; a decline clears the old one so `lock` can't reuse it
+    save({ applicationId: r.offer ? r.applicationId : undefined, offer: r.offer ?? undefined });
     console.log(JSON.stringify({ verdict: r.verdict, reasons: r.reasons, memo: r.memo, offer: r.offer && { ...r.offer, termsTypedData: "(saved)" } }, null, 2));
     break;
   }
