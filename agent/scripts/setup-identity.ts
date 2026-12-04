@@ -8,9 +8,10 @@
  *     credit-tier names (the agent subtree)
  * Prerequisite: register lien.eth (or your LIEN_ENS_NAME) on Sepolia with SEPOLIA_PRIVATE_KEY.
  */
-import { getAddress, parseEventLogs, zeroAddress, type Address } from "viem";
+import { encodeFunctionData, getAddress, parseEventLogs, zeroAddress, type Address } from "viem";
 import { deployVerifiableProxy, deploySubregistry, setResolver, setSubregistry } from "@ensdomains/ensjs/wallet/v2";
 import { proxyDeployedEventSnippet } from "@ensdomains/ensjs-abi/v2/verifiableFactory";
+import { permissionedResolverInitializeSnippet } from "@ensdomains/ensjs-abi/v2/permissionedResolver";
 import { config, HEDERA_CHAIN_ID } from "../src/config.js";
 import { sepoliaClients, ensAddresses } from "../src/ens/client.js";
 import { EnsRecords, writeRecords } from "../src/ens/records.js";
@@ -40,7 +41,17 @@ const prev = identity();
 let resolver = prev?.resolver;
 if (!resolver) {
   console.log("deploying PermissionedResolver for", name);
-  resolver = await deployed(await deployVerifiableProxy(wallet, { factoryAddress: ens.verifiableFactory, implAddress: ens.permissionedResolverImpl }));
+  // The resolver's initialiser is initialize(Grant[] grants, bytes[] calls); ensjs's default
+  // callData is the subregistry's initialize(Grant[]), which the resolver rejects.
+  const RESOLVER_ALL_ROLES = BigInt("0x" + "1".repeat(64));
+  const callData = encodeFunctionData({
+    abi: permissionedResolverInitializeSnippet,
+    functionName: "initialize",
+    args: [[{ account: account.address, roleBitmap: RESOLVER_ALL_ROLES }], []],
+  });
+  resolver = await deployed(
+    await deployVerifiableProxy(wallet, { factoryAddress: ens.verifiableFactory, implAddress: ens.permissionedResolverImpl, callData }),
+  );
   await pub.waitForTransactionReceipt({ hash: await setResolver(wallet, { registryAddress: registry, label, resolverAddress: resolver }) });
   console.log("resolver", resolver);
 }

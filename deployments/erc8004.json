@@ -1,0 +1,7 @@
+{
+  "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "chainId": 11155111,
+  "agentId": "11603",
+  "agentURI": "http://localhost:8402/.well-known/erc8004.json",
+  "tx": "0x40dceba5a9556ec19bb73d26c2dd296a9ddf36defa62c3d70df10bce4d62662d"
+}
