@@ -13,7 +13,8 @@
     "borrower": "tsx scripts/borrower-cli.ts",
     "demo:shop": "tsx scripts/demo/shop-agent.ts",
     "demo:customer": "tsx scripts/demo/customer.ts",
-    "demo:cheater": "tsx scripts/demo/cheater.ts"
+    "demo:cheater": "tsx scripts/demo/cheater.ts",
+    "associate": "tsx scripts/associate-usdc.ts"
   },
   "license": "ISC",
   "dependencies": {
