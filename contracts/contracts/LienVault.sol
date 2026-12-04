@@ -54,10 +54,16 @@ contract LienVault is EIP712, IERC1155Receiver {
     uint256 public constant COIN_HEDERA_MAINNET = 0x80000000 | 295;
     uint256 public constant COIN_HEDERA_TESTNET = 0x80000000 | 296;
 
-    /// Roles the borrower keeps on the lock resolver. Deliberately excludes SET_ADDRESS, SET_DATA
-    /// (payment-preference lives there) and LINK (which could alias the name to other records).
-    uint256 public constant BORROWER_RESOLVER_ROLES = ENSv2Roles.RESOLVER_SET_TEXT | ENSv2Roles.RESOLVER_SET_CONTENTHASH
-        | ENSv2Roles.RESOLVER_SET_ABI | ENSv2Roles.RESOLVER_SET_INTERFACE;
+    /// Root role the borrower keeps on the lock resolver (contenthash has no per-record scope).
+    uint256 public constant BORROWER_ROOT_ROLES = ENSv2Roles.RESOLVER_SET_CONTENTHASH;
+    /// Coin type of the one address record the borrower may edit itself (ETH, coin type 60).
+    uint256 public constant BORROWER_COIN_TYPE = 60;
+
+    /// Text records the borrower may edit directly, each delegated with Enhanced Access Control as a
+    /// per-record ("setter") role: the borrower's agent profile, never the vault's `lien.*` records.
+    /// The borrower never gets SET_ADDRESS for Hedera, SET_DATA (payment-preference) or LINK (which
+    /// could alias the name to other records).
+    string[] internal _borrowerTextKeys;
 
     bytes32 public constant LOAN_CLOSED_TYPEHASH = keccak256("LoanClosed(uint256 loanId,uint256 deadline)");
 
@@ -93,13 +99,25 @@ contract LienVault is EIP712, IERC1155Receiver {
         _;
     }
 
-    constructor(address _lender, address _signer, IVerifiableFactory _factory, address _resolverImpl)
-        EIP712("LienVault", "1")
-    {
+    constructor(
+        address _lender,
+        address _signer,
+        IVerifiableFactory _factory,
+        address _resolverImpl,
+        string[] memory borrowerTextKeys
+    ) EIP712("LienVault", "1") {
         lender = _lender;
         signer = _signer;
         factory = _factory;
         resolverImpl = _resolverImpl;
+        for (uint256 i; i < borrowerTextKeys.length; i++) {
+            if (_isLienKey(bytes(borrowerTextKeys[i]))) revert ProtectedRecord();
+            _borrowerTextKeys.push(borrowerTextKeys[i]);
+        }
+    }
+
+    function borrowerTextKeys() external view returns (string[] memory) {
+        return _borrowerTextKeys;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -198,8 +216,9 @@ contract LienVault is EIP712, IERC1155Receiver {
             uint256(keccak256(abi.encode(address(this), loanId))),
             abi.encodeCall(IPermissionedResolver.initialize, (grants, new bytes[](0)))
         );
-        IPermissionedResolver(lockResolver).multicall(calls);
-        IPermissionedResolver(lockResolver).grantRootRoles(BORROWER_RESOLVER_ROLES, l.borrower);
+        IPermissionedResolver r = IPermissionedResolver(lockResolver);
+        r.multicall(calls);
+        _grantBorrowerRoles(r, l.borrower);
 
         l.lockResolver = lockResolver;
         l.registry.setResolver(l.labelHash, lockResolver);
@@ -217,6 +236,37 @@ contract LienVault is EIP712, IERC1155Receiver {
     // ---------------------------------------------------------------------------------------------
     // Borrower passthroughs for records the borrower can't write directly
     // ---------------------------------------------------------------------------------------------
+
+    /// @dev Enhanced Access Control, per record: one setter-scoped role for each delegated text key
+    ///      and for the ETH address, plus contenthash at root.
+    function _grantBorrowerRoles(IPermissionedResolver r, address borrower) internal {
+        for (uint256 i; i < _borrowerTextKeys.length; i++) {
+            r.grantSetterRoles(abi.encodeCall(IPermissionedResolver.setText, (hex"00", _borrowerTextKeys[i], "")), borrower);
+        }
+        r.grantSetterRoles(abi.encodeCall(IPermissionedResolver.setAddress, (hex"00", BORROWER_COIN_TYPE, "")), borrower);
+        r.grantRootRoles(BORROWER_ROOT_ROLES, borrower);
+    }
+
+    function _revokeBorrowerRoles(IPermissionedResolver r, address borrower) internal {
+        for (uint256 i; i < _borrowerTextKeys.length; i++) {
+            r.revokeRoles(uint256(keccak256(bytes(_borrowerTextKeys[i]))), ENSv2Roles.RESOLVER_SET_TEXT, borrower);
+        }
+        r.revokeRoles(uint256(keccak256(abi.encodePacked(BORROWER_COIN_TYPE))), ENSv2Roles.RESOLVER_SET_ADDRESS, borrower);
+        r.revokeRootRoles(BORROWER_ROOT_ROLES, borrower);
+    }
+
+    /// @dev `lien.*` text keys belong to the vault and Lien (lock status, loan id).
+    function _isLienKey(bytes memory key) internal pure returns (bool) {
+        return key.length >= 5 && key[0] == "l" && key[1] == "i" && key[2] == "e" && key[3] == "n" && key[4] == ".";
+    }
+
+    /// @notice Text records outside the delegated list. `lien.*` keys are protected.
+    function setBorrowerText(uint256 loanId, string calldata key, string calldata value) external {
+        Loan storage l = _loanForBorrower(loanId);
+        if (_isLienKey(bytes(key))) revert ProtectedRecord();
+        IPermissionedResolver(l.lockResolver).setText(l.dnsName, key, value);
+        emit BorrowerRecordSet(loanId, key);
+    }
 
     /// @notice ENSIP-24 data records (e.g. ENSIP-28 `accounts[...]` with consent proofs).
     ///         `payment-preference` is protected while the loan is open.
@@ -277,8 +327,8 @@ contract LienVault is EIP712, IERC1155Receiver {
 
         if (l.status == Status.Locked) {
             IPermissionedResolver r = IPermissionedResolver(l.lockResolver);
-            // Revoke the borrower's resolver roles first, then restore the original resolver.
-            r.revokeRootRoles(BORROWER_RESOLVER_ROLES, l.borrower);
+            // Revoke the borrower's per-record roles first, then restore the original resolver.
+            _revokeBorrowerRoles(r, l.borrower);
             r.setText(l.dnsName, "lien.status", outcome == Status.Seized ? "seized" : "released");
             l.registry.setResolver(l.labelHash, l.originalResolver);
             // Hand the lock resolver over to whoever gets the name, so its records stay usable.

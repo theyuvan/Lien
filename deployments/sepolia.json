@@ -2,9 +2,18 @@
   "chainId": 11155111,
   "lender": "0x8D582459C80cE1c5a4C19646F40114d7e7467101",
   "signer": "0x8D582459C80cE1c5a4C19646F40114d7e7467101",
-  "vault": "0xcf9CE02bf907cC5819C98D5d6253D9aec13d008e",
+  "vault": "0x14Ea011fafcB97f65Dc2D2E9320315e080959762",
+  "borrowerTextKeys": [
+    "agent-context",
+    "agent-endpoint[mcp]",
+    "agent-endpoint[a2a]",
+    "agent-endpoint[web]",
+    "description",
+    "url",
+    "avatar"
+  ],
   "ethRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
   "verifiableFactory": "0xDa70306C98E97eCe36F997a21368e53298572991",
   "resolverImpl": "0x115eb53F0c60696633855F90b138178Fb40b2b2C",
-  "deployedAt": "2026-12-04T10:46:38.635Z"
+  "deployedAt": "2026-12-04T11:43:03.325Z"
 }

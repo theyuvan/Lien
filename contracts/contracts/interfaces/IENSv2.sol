@@ -30,7 +30,11 @@ interface IPermissionedResolver {
     function initialize(Grant[] calldata grants, bytes[] calldata calls) external;
     function grantRootRoles(uint256 roleBitmap, address account) external returns (bool);
     function revokeRootRoles(uint256 roleBitmap, address account) external returns (bool);
+    /// Per-record role: `setter` is calldata of the setter for one argument (text key, coin type...).
+    function grantSetterRoles(bytes calldata setter, address account) external returns (bool);
+    function revokeRoles(uint256 resource, uint256 roleBitmap, address account) external returns (bool);
     function hasRootRoles(uint256 roleBitmap, address account) external view returns (bool);
+    function hasRoles(uint256 resource, uint256 roleBitmap, address account) external view returns (bool);
     function setAddress(bytes calldata name, uint256 coinType, bytes calldata addressBytes) external;
     function setText(bytes calldata name, string calldata key, string calldata value) external;
     function setData(bytes calldata name, string calldata key, bytes calldata value) external;

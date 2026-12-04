@@ -22,8 +22,19 @@ async function main() {
   if (parentLabel !== "eth") throw new Error(`${ethRegistry} is not the .eth registry (parent label ${parentLabel})`);
   console.log(`.eth registry: ${ethRegistry}`);
 
+  // Text records each borrower keeps editing while its name is locked, delegated one by one with
+  // ENSv2 Enhanced Access Control (per-record roles). lien.* records stay with the vault.
+  const borrowerTextKeys = [
+    "agent-context",
+    "agent-endpoint[mcp]",
+    "agent-endpoint[a2a]",
+    "agent-endpoint[web]",
+    "description",
+    "url",
+    "avatar",
+  ];
   const Vault = await ethers.getContractFactory("LienVault");
-  const vault = await Vault.deploy(deployer.address, signer, ENS_VERIFIABLE_FACTORY, ENS_PERMISSIONED_RESOLVER_IMPL);
+  const vault = await Vault.deploy(deployer.address, signer, ENS_VERIFIABLE_FACTORY, ENS_PERMISSIONED_RESOLVER_IMPL, borrowerTextKeys);
   await vault.waitForDeployment();
   const address = await vault.getAddress();
   console.log(`LienVault: ${address}`);
@@ -34,7 +45,7 @@ async function main() {
   const file = path.join(out, `${network.name}.json`);
   fs.writeFileSync(
     file,
-    JSON.stringify({ chainId: 11155111, lender: deployer.address, signer, vault: address, ethRegistry, verifiableFactory: ENS_VERIFIABLE_FACTORY, resolverImpl: ENS_PERMISSIONED_RESOLVER_IMPL, deployedAt: new Date().toISOString() }, null, 2) + "\n",
+    JSON.stringify({ chainId: 11155111, lender: deployer.address, signer, vault: address, borrowerTextKeys, ethRegistry, verifiableFactory: ENS_VERIFIABLE_FACTORY, resolverImpl: ENS_PERMISSIONED_RESOLVER_IMPL, deployedAt: new Date().toISOString() }, null, 2) + "\n",
   );
   console.log(`wrote ${file}`);
 }

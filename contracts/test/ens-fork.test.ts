@@ -110,7 +110,8 @@ describeFork("LienVault full flow on the live .eth registry (Sepolia fork)", fun
     await (await registry.register(label, borrower.address, ethers.ZeroAddress, ethers.ZeroAddress, roles, expiry)).wait();
     expect((await registry.getState(labelHash)).latestOwner).to.equal(borrower.address);
 
-    const vault = await (await ethers.getContractFactory("LienVault")).deploy(lender.address, lender.address, FACTORY, RESOLVER_IMPL);
+    const keys = ["agent-context", "agent-endpoint[mcp]", "description"];
+    const vault = await (await ethers.getContractFactory("LienVault")).deploy(lender.address, lender.address, FACTORY, RESOLVER_IMPL, keys);
     await vault.setAllowedRegistry(ETH_REGISTRY, true);
     const now = (await ethers.provider.getBlock("latest"))!.timestamp;
     const split = "0x00000000000000000000000000000000000a1b2c";
@@ -127,6 +128,30 @@ describeFork("LienVault full flow on the live .eth registry (Sepolia fork)", fun
     // the borrower can no longer move the resolver
     await expect((registry.connect(borrower) as typeof registry).setResolver(labelHash, borrower.address)).to.be.reverted;
 
+    // Enhanced Access Control, per record, on the live PermissionedResolver
+    const lr = new ethers.Contract(
+      loan.lockResolver,
+      [
+        "function setText(bytes name, string key, string value)",
+        "function setAddress(bytes name, uint256 coinType, bytes addressBytes)",
+        "function setData(bytes name, string key, bytes value)",
+        "function hasRoles(uint256 resource, uint256 roleBitmap, address account) view returns (bool)",
+        "function resolve(bytes name, bytes data) view returns (bytes)",
+      ],
+      borrower,
+    );
+    await (await lr.setText(dns, "agent-endpoint[mcp]", "https://shop.example/mcp")).wait(); // delegated key
+    await (await lr.setAddress(dns, 60n, borrower.address)).wait(); // delegated coin type
+    await expect(lr.setText(dns, "lien.status", "released")).to.be.reverted; // vault's record
+    await expect(lr.setText(dns, "com.twitter", "x")).to.be.reverted; // not delegated
+    await expect(lr.setAddress(dns, COIN_HEDERA_TESTNET, borrower.address)).to.be.reverted; // locked payment address
+    await expect(lr.setData(dns, "payment-preference", "0x")).to.be.reverted;
+    const iface = new ethers.Interface(["function text(bytes32,string) view returns (string)"]);
+    const out = await lr.resolve(dns, iface.encodeFunctionData("text", [ethers.namehash(name), "agent-endpoint[mcp]"]));
+    expect(iface.decodeFunctionResult("text", out)[0]).to.equal("https://shop.example/mcp");
+    const mcpResource = BigInt(ethers.keccak256(ethers.toUtf8Bytes("agent-endpoint[mcp]")));
+    expect(await lr.hasRoles(mcpResource, 1n << 4n, borrower.address)).to.equal(true);
+
     await vault.markFunded(1n);
     const deadline = BigInt(now + 3600);
     const { chainId } = await ethers.provider.getNetwork();
@@ -136,6 +161,11 @@ describeFork("LienVault full flow on the live .eth registry (Sepolia fork)", fun
       { loanId: 1n, deadline },
     );
     await (await vault.release(1n, deadline, sig)).wait();
+    // per-record grants were revoked before the hand-over
+    // roles(resource, account) reads only that record's own grant (hasRoles would also count root,
+    // and the borrower now holds root roles as the new owner of the resolver).
+    const lr2 = new ethers.Contract(loan.lockResolver, ["function roles(uint256 resource, address account) view returns (uint256)"], borrower);
+    expect(await lr2.roles(BigInt(ethers.keccak256(ethers.toUtf8Bytes("agent-endpoint[mcp]"))), borrower.address)).to.equal(0n);
     expect((await registry.getState(labelHash)).latestOwner).to.equal(borrower.address);
     expect(await registry.getResolver(label)).to.equal(ethers.ZeroAddress); // original resolver restored
   });

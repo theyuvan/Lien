@@ -17,6 +17,7 @@ function dnsEncode(name: string): string {
 }
 
 const COIN_HEDERA_TESTNET = 0x80000000n | 296n;
+const BORROWER_KEYS = ["agent-context", "agent-endpoint[mcp]", "agent-endpoint[a2a]", "description", "url", "avatar"];
 
 describe("LienVault", () => {
   let lender: HardhatEthersSigner, borrower: HardhatEthersSigner, stranger: HardhatEthersSigner;
@@ -32,7 +33,7 @@ describe("LienVault", () => {
     [lender, borrower, stranger] = await ethers.getSigners();
     registry = await (await ethers.getContractFactory("MockPermissionedRegistry")).deploy();
     const factory = await (await ethers.getContractFactory("MockVerifiableFactory")).deploy();
-    vault = await (await ethers.getContractFactory("LienVault")).deploy(lender.address, lender.address, await factory.getAddress(), ethers.ZeroAddress);
+    vault = await (await ethers.getContractFactory("LienVault")).deploy(lender.address, lender.address, await factory.getAddress(), ethers.ZeroAddress, BORROWER_KEYS);
     await vault.setAllowedRegistry(await registry.getAddress(), true);
     await registry.register(label, borrower.address, stranger.address /* original resolver */);
   });
@@ -64,10 +65,15 @@ describe("LienVault", () => {
     expect(await r.text(dns, "lien.status")).to.equal("locked");
   });
 
-  it("lets the borrower edit text but not the payment address", async () => {
+  it("delegates only specific records to the borrower (EAC per-record roles)", async () => {
     const r = await lock();
     await r.connect(borrower).setText(dns, "agent-endpoint[mcp]", "https://agent.example/mcp");
     expect(await r.text(dns, "agent-endpoint[mcp]")).to.equal("https://agent.example/mcp");
+    // keys outside the delegated list, and the vault's own lien.* records, are not writable
+    await expect(r.connect(borrower).setText(dns, "lien.status", "released")).to.be.revertedWithCustomError(r, "Unauthorized");
+    await expect(r.connect(borrower).setText(dns, "com.twitter", "x")).to.be.revertedWithCustomError(r, "Unauthorized");
+    // the ETH address is delegated, the Hedera one is not
+    await r.connect(borrower).setAddress(dns, 60, borrower.address);
     await expect(r.connect(borrower).setAddress(dns, COIN_HEDERA_TESTNET, stranger.address)).to.be.revertedWithCustomError(r, "Unauthorized");
     await expect(r.connect(borrower).setData(dns, "payment-preference", "0x")).to.be.revertedWithCustomError(r, "Unauthorized");
     await expect(registry.connect(borrower).setResolver(labelHash, borrower.address)).to.be.revertedWith("no SET_RESOLVER");
@@ -78,8 +84,16 @@ describe("LienVault", () => {
     await expect(vault.connect(borrower).setBorrowerAddress(1n, COIN_HEDERA_TESTNET, stranger.address)).to.be.revertedWithCustomError(vault, "ProtectedRecord");
     await expect(vault.connect(borrower).setBorrowerData(1n, "payment-preference", "0x")).to.be.revertedWithCustomError(vault, "ProtectedRecord");
     await vault.connect(borrower).setBorrowerData(1n, "accounts[296]", "0x1234");
+    await vault.connect(borrower).setBorrowerText(1n, "com.twitter", "lienshop");
+    await expect(vault.connect(borrower).setBorrowerText(1n, "lien.loan", "0")).to.be.revertedWithCustomError(vault, "ProtectedRecord");
     await vault.connect(borrower).setBorrowerAddress(1n, 60, borrower.address);
     await expect(vault.connect(stranger).setBorrowerData(1n, "accounts[296]", "0x")).to.be.revertedWithCustomError(vault, "NotBorrower");
+  });
+
+  it("refuses to delegate lien.* keys at deployment", async () => {
+    const factory = await (await ethers.getContractFactory("MockVerifiableFactory")).deploy();
+    const V = await ethers.getContractFactory("LienVault");
+    await expect(V.deploy(lender.address, lender.address, await factory.getAddress(), ethers.ZeroAddress, ["lien.status"])).to.be.revertedWithCustomError(V, "ProtectedRecord");
   });
 
   it("only accepts the expected name from the expected borrower", async () => {
@@ -108,7 +122,11 @@ describe("LienVault", () => {
       { loanId: 1n, deadline },
     );
     await expect(vault.release(1n, deadline, bad)).to.be.revertedWithCustomError(vault, "BadSignature");
+    const r = await ethers.getContractAt("MockPermissionedResolver", (await vault.getLoan(1n)).lockResolver);
+    const mcpResource = BigInt(ethers.keccak256(ethers.toUtf8Bytes("agent-endpoint[mcp]")));
+    expect(await r.scopedRoles(mcpResource, borrower.address)).to.equal(16n);
     await vault.connect(borrower).release(1n, deadline, sig);
+    expect(await r.scopedRoles(mcpResource, borrower.address)).to.equal(0n); // per-record grant revoked
     expect(await registry.ownerOf(labelHash)).to.equal(borrower.address);
     expect(await registry.getResolver(label)).to.equal(stranger.address);
     expect((await vault.getLoan(1n)).status).to.equal(4); // Released

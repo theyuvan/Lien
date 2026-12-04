@@ -28,6 +28,8 @@ contract MockHTS {
 
 contract MockPermissionedResolver {
     mapping(address => uint256) public rootRoles;
+    /// per-record (setter-scoped) roles: resource = keccak256(abi.encodePacked(argument))
+    mapping(uint256 => mapping(address => uint256)) public scopedRoles;
     mapping(bytes32 => mapping(uint256 => bytes)) public addrs;
     mapping(bytes32 => mapping(string => string)) public texts;
     mapping(bytes32 => mapping(string => bytes)) public datas;
@@ -36,6 +38,7 @@ contract MockPermissionedResolver {
     uint256 constant SET_ADDRESS = 1 << 0;
     uint256 constant SET_TEXT = 1 << 4;
     uint256 constant SET_DATA = 1 << 24;
+    uint256 constant LOW = (1 << 128) - 1;
 
     error Unauthorized(uint256 role, address account);
 
@@ -43,7 +46,6 @@ contract MockPermissionedResolver {
         require(!_initialized, "init");
         _initialized = true;
         for (uint256 i; i < grants.length; i++) rootRoles[grants[i].account] |= grants[i].roleBitmap;
-        // calls run as the first grantee (the proxy deployer in practice)
         address caller = grants.length > 0 ? grants[0].account : msg.sender;
         for (uint256 i; i < calls.length; i++) _dispatch(caller, calls[i]);
     }
@@ -58,35 +60,68 @@ contract MockPermissionedResolver {
         bytes4 sel = bytes4(data[:4]);
         if (sel == this.setAddress.selector) {
             (bytes memory n, uint256 c, bytes memory a) = abi.decode(data[4:], (bytes, uint256, bytes));
-            _check(SET_ADDRESS, caller);
+            _check(SET_ADDRESS, uint256(keccak256(abi.encodePacked(c))), caller);
             addrs[keccak256(n)][c] = a;
         } else if (sel == this.setText.selector) {
             (bytes memory n, string memory k, string memory v) = abi.decode(data[4:], (bytes, string, string));
-            _check(SET_TEXT, caller);
+            _check(SET_TEXT, uint256(keccak256(bytes(k))), caller);
             texts[keccak256(n)][k] = v;
         } else if (sel == this.setData.selector) {
             (bytes memory n, string memory k, bytes memory v) = abi.decode(data[4:], (bytes, string, bytes));
-            _check(SET_DATA, caller);
+            _check(SET_DATA, uint256(keccak256(bytes(k))), caller);
             datas[keccak256(n)][k] = v;
         } else {
             revert("unknown call");
         }
     }
 
-    function _check(uint256 role, address account) internal view {
+    /// Allowed when the account holds the role at root or on the record's own resource.
+    function _check(uint256 role, uint256 resource, address account) internal view {
+        if (rootRoles[account] & role == role) return;
+        if (scopedRoles[resource][account] & role == role) return;
+        revert Unauthorized(role, account);
+    }
+
+    function _checkRoot(uint256 role, address account) internal view {
         if (rootRoles[account] & role != role) revert Unauthorized(role, account);
     }
 
     function grantRootRoles(uint256 roleBitmap, address account) external returns (bool) {
-        // admin variant of each role sits 128 bits higher
-        _check((roleBitmap & ((1 << 128) - 1)) << 128, msg.sender);
+        _checkRoot((roleBitmap & LOW) << 128, msg.sender);
         rootRoles[account] |= roleBitmap;
         return true;
     }
 
     function revokeRootRoles(uint256 roleBitmap, address account) external returns (bool) {
-        _check((roleBitmap & ((1 << 128) - 1)) << 128, msg.sender);
+        _checkRoot((roleBitmap & LOW) << 128, msg.sender);
         rootRoles[account] &= ~roleBitmap;
+        return true;
+    }
+
+    function grantSetterRoles(bytes calldata setter, address account) external returns (bool) {
+        bytes4 sel = bytes4(setter[:4]);
+        uint256 role;
+        uint256 resource;
+        if (sel == this.setText.selector) {
+            (, string memory k,) = abi.decode(setter[4:], (bytes, string, string));
+            (role, resource) = (SET_TEXT, uint256(keccak256(bytes(k))));
+        } else if (sel == this.setAddress.selector) {
+            (, uint256 c,) = abi.decode(setter[4:], (bytes, uint256, bytes));
+            (role, resource) = (SET_ADDRESS, uint256(keccak256(abi.encodePacked(c))));
+        } else if (sel == this.setData.selector) {
+            (, string memory k,) = abi.decode(setter[4:], (bytes, string, bytes));
+            (role, resource) = (SET_DATA, uint256(keccak256(bytes(k))));
+        } else {
+            revert("unknown setter");
+        }
+        _checkRoot(role << 128, msg.sender);
+        scopedRoles[resource][account] |= role;
+        return true;
+    }
+
+    function revokeRoles(uint256 resource, uint256 roleBitmap, address account) external returns (bool) {
+        _checkRoot((roleBitmap & LOW) << 128, msg.sender);
+        scopedRoles[resource][account] &= ~roleBitmap;
         return true;
     }
 
@@ -94,18 +129,22 @@ contract MockPermissionedResolver {
         return rootRoles[account] & roleBitmap == roleBitmap;
     }
 
+    function hasRoles(uint256 resource, uint256 roleBitmap, address account) external view returns (bool) {
+        return scopedRoles[resource][account] & roleBitmap == roleBitmap;
+    }
+
     function setAddress(bytes calldata name, uint256 coinType, bytes calldata a) external {
-        _check(SET_ADDRESS, msg.sender);
+        _check(SET_ADDRESS, uint256(keccak256(abi.encodePacked(coinType))), msg.sender);
         addrs[keccak256(name)][coinType] = a;
     }
 
     function setText(bytes calldata name, string calldata key, string calldata value) external {
-        _check(SET_TEXT, msg.sender);
+        _check(SET_TEXT, uint256(keccak256(bytes(key))), msg.sender);
         texts[keccak256(name)][key] = value;
     }
 
     function setData(bytes calldata name, string calldata key, bytes calldata value) external {
-        _check(SET_DATA, msg.sender);
+        _check(SET_DATA, uint256(keccak256(bytes(key))), msg.sender);
         datas[keccak256(name)][key] = value;
     }
 
