@@ -35,6 +35,9 @@ export const splitAbi = parseAbi([
   "event LoanOpened(uint256 indexed loanId, uint256 principal, uint256 debt, uint16 shareBps, uint16 defaultShareBps, uint64 dueAt)",
 ]);
 
+/** Gas for a call whose HTS transfer auto-associates the recipient (a failed 500k call used ~420k inside the transfer). */
+const ASSOCIATING_TRANSFER_GAS = 1_500_000n;
+
 export interface SplitState {
   address: Address;
   borrower: Address;
@@ -164,26 +167,58 @@ export class SplitService {
     };
   }
 
-  private async write(address: Address, functionName: string, args: unknown[], gas: bigint) {
+  /**
+   * Gas = the relay's estimate plus 30%, but at least `floor`. The relay's estimate leaves out the
+   * cost of auto-associating a recipient with USDC on its first HTS transfer (several hundred
+   * thousand gas), so calls that pay a not-yet-associated account get a high floor. A blanket huge
+   * limit everywhere would waste HBAR: Hedera charges for most of the gas limit.
+   */
+  private async write(address: Address, functionName: string, args: unknown[], floor: bigint) {
+    let gas = floor;
+    try {
+      const est = await this.evm.public.estimateContractGas({ address, abi: splitAbi, functionName, args, account: this.evm.account } as never);
+      const padded = (est * 13n) / 10n;
+      if (padded > gas) gas = padded;
+    } catch {
+      /* use the floor */
+    }
     const tx = await this.evm.wallet.writeContract({ address, abi: splitAbi, functionName, args, gas } as never);
     const receipt = await this.evm.public.waitForTransactionReceipt({ hash: tx });
     if (receipt.status !== "success") throw new Error(`${functionName} reverted: ${tx}`);
     return receipt;
   }
 
+  /** True when `account` (0.0.x or EVM alias) does not hold USDC yet, so a transfer must auto-associate it. */
+  private async needsAssociation(account: string): Promise<boolean> {
+    try {
+      const res = await fetch(`${config().MIRROR_NODE_URL}/api/v1/accounts/${account}/tokens?token.id=${config().USDC_TOKEN_ID}`);
+      if (!res.ok) return true;
+      const body = (await res.json()) as { tokens?: unknown[] };
+      return !body.tokens?.length;
+    } catch {
+      return true;
+    }
+  }
+
+  private async payoutFloor(borrower: Address): Promise<bigint> {
+    return (await this.needsAssociation(borrower)) ? ASSOCIATING_TRANSFER_GAS : 300_000n;
+  }
+
   async openLoan(split: Address, t: { loanId: bigint; principal: bigint; debt: bigint; shareBps: number; defaultShareBps: number; dueAt: bigint; deadline: bigint }, sig: Hex) {
-    const receipt = await this.write(split, "openLoan", [t.loanId, t.principal, t.debt, t.shareBps, t.defaultShareBps, t.dueAt, t.deadline, sig], 600_000n);
+    const borrower = (await this.read(split)).borrower;
+    const receipt = await this.write(split, "openLoan", [t.loanId, t.principal, t.debt, t.shareBps, t.defaultShareBps, t.dueAt, t.deadline, sig], await this.payoutFloor(borrower));
     return receipt.transactionHash;
   }
 
   async drawDebt(split: Address, amount: bigint, ref: Hex, deadline: bigint, sig: Hex) {
-    const receipt = await this.write(split, "drawDebt", [amount, ref, deadline, sig], 300_000n);
+    const receipt = await this.write(split, "drawDebt", [amount, ref, deadline, sig], 150_000n);
     return receipt.transactionHash;
   }
 
   /** Calls distribute() and returns what moved, parsed from the event. */
   async distribute(split: Address) {
-    const receipt = await this.write(split, "distribute", [], 500_000n);
+    const borrower = (await this.read(split)).borrower;
+    const receipt = await this.write(split, "distribute", [], await this.payoutFloor(borrower));
     const [ev] = parseEventLogs({ abi: splitAbi, logs: receipt.logs, eventName: "Distributed" });
     const repaid = parseEventLogs({ abi: splitAbi, logs: receipt.logs, eventName: "LoanRepaid" }).length > 0;
     return { tx: receipt.transactionHash, event: ev?.args, repaid };

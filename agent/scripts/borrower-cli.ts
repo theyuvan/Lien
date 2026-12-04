@@ -16,7 +16,22 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createPublicClient, createWalletClient, encodeAbiParameters, http, parseAbi, type Address, type Hex } from "viem";
+import {
+  createPublicClient,
+  createWalletClient,
+  encodeAbiParameters,
+  encodeFunctionData,
+  http,
+  keccak256,
+  parseAbi,
+  parseEventLogs,
+  toBytes,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
+import { permissionedResolverInitializeSnippet } from "@ensdomains/ensjs-abi/v2/permissionedResolver";
+import { proxyDeployedEventSnippet, verifiableFactoryDeployProxySnippet } from "@ensdomains/ensjs-abi/v2/verifiableFactory";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { ROOT } from "../src/config.js";
@@ -65,7 +80,10 @@ function revive(t: any) {
   return { ...t, domain: { ...t.domain, chainId: Number(t.domain.chainId) }, message: msg };
 }
 
+const ENS_VERIFIABLE_FACTORY = "0xDa70306C98E97eCe36F997a21368e53298572991" as Address;
+const ENS_RESOLVER_IMPL = "0x115eb53F0c60696633855F90b138178Fb40b2b2C" as Address;
 const registryAbi = parseAbi([
+  "function setResolver(uint256 anyId, address resolver)",
   "function getTokenId(uint256 anyId) view returns (uint256)",
   "function getResolver(string label) view returns (address)",
   "function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes data)",
@@ -88,7 +106,28 @@ switch (cmd) {
     const s = load();
     if (!s.split) throw new Error("run register first");
     const label = name.split(".")[0];
-    const resolver = await sep.public.readContract({ address: ethRegistry(), abi: registryAbi, functionName: "getResolver", args: [label] });
+    let resolver = await sep.public.readContract({ address: ethRegistry(), abi: registryAbi, functionName: "getResolver", args: [label] });
+    if (resolver === zeroAddress) {
+      // No resolver yet: deploy an ENSv2 PermissionedResolver owned by this borrower and attach it.
+      console.log(`${name} has no resolver; deploying a PermissionedResolver for it`);
+      const callData = encodeFunctionData({
+        abi: permissionedResolverInitializeSnippet,
+        functionName: "initialize",
+        args: [[{ account: account.address, roleBitmap: BigInt("0x" + "1".repeat(64)) }], []],
+      });
+      const deployHash = await sep.wallet.writeContract({
+        address: ENS_VERIFIABLE_FACTORY,
+        abi: verifiableFactoryDeployProxySnippet,
+        functionName: "deployProxy",
+        args: [ENS_RESOLVER_IMPL, BigInt(keccak256(toBytes(`${name}:${Date.now()}`))), callData],
+      });
+      const r = await sep.public.waitForTransactionReceipt({ hash: deployHash });
+      const [ev] = parseEventLogs({ abi: proxyDeployedEventSnippet, logs: r.logs, eventName: "ProxyDeployed" });
+      resolver = ev.args.proxyAddress as Address;
+      const setHash = await sep.wallet.writeContract({ address: ethRegistry(), abi: registryAbi, functionName: "setResolver", args: [labelhash(label), resolver] });
+      await sep.public.waitForTransactionReceipt({ hash: setHash });
+      console.log(`resolver ${resolver} attached (tx ${setHash})`);
+    }
     const hash = await sep.wallet.writeContract({
       address: resolver,
       abi: parseAbi(["function setAddress(bytes name, uint256 coinType, bytes addressBytes)"]),
