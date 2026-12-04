@@ -11,7 +11,8 @@ import { log } from "../log.js";
  */
 
 export type LedgerEntry =
-  | { kind: "loan.open"; loanId: string; borrower: string; split: string; principal: string; debt: string; shareBps: number; dueAt: number; tx: string }
+  | { kind: "borrower.registered"; borrower: string; evm: string; hederaAccount: string; split: string; splitEvm: string; at: number }
+  | { kind: "loan.open"; loanId: string; borrower: string; split: string; principal: string; debt: string; shareBps: number; defaultShareBps?: number; dueAt: number; tx: string }
   | { kind: "loan.draw"; loanId: string; amount: string; fee: string; seller: string; ref: string; tx: string }
   | { kind: "repayment"; loanId: string; amount: string; principalPart: string; interestPart: string; debtLeft: string; tx: string }
   | { kind: "loan.closed"; loanId: string; totalRepaid: string; releaseTx?: string }

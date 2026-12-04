@@ -1,0 +1,35 @@
+# Render blueprint: New + > Blueprint, pick this repo. Secrets marked sync: false are entered in
+# the dashboard (copy them from your local .env). Non-secret settings come from deployments/*.json.
+services:
+  - type: web
+    name: lien
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: HEDERA_NETWORK
+        value: testnet
+      - key: LIEN_ACCOUNT_ID
+        sync: false
+      - key: LIEN_EVM_PRIVATE_KEY
+        sync: false
+      - key: SEPOLIA_PRIVATE_KEY
+        sync: false
+      - key: ENS_AGENT_PRIVATE_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OWNER_TOKEN
+        sync: false
+      - key: PUBLIC_URL
+        sync: false # e.g. https://lien.onrender.com
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_FALLBACK_MODEL
+        value: gemini-flash-latest
+      - key: LLM_INPUT_USD_PER_MTOK
+        value: "0.5"
+      - key: LLM_OUTPUT_USD_PER_MTOK
+        value: "3"

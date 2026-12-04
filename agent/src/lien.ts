@@ -83,7 +83,11 @@ export class Lien {
     if (!hederaAccount) throw new LienError(`no Hedera account with EVM alias ${evm}; create one with this ECDSA key first`, 404);
 
     const split = await this.splits.createSplit(evm);
-    this.store.upsertBorrower({ evm, ens_name: name, hedera_account: hederaAccount, split_evm: split.address, split_contract_id: split.contractId, created_at: now() });
+    const createdAt = now();
+    this.store.upsertBorrower({ evm, ens_name: name, hedera_account: hederaAccount, split_evm: split.address, split_contract_id: split.contractId, created_at: createdAt });
+    // HCS is the source of truth: a new server rebuilds its borrower list from these entries.
+    await this.books.post({ kind: "borrower.registered", borrower: name, evm, hederaAccount, split: split.contractId, splitEvm: split.address, at: createdAt });
+    this.store.set(`hcs-registered:${evm.toLowerCase()}`, "1");
     log.info(`registered ${name}`, { evm, hederaAccount, split: split.contractId });
 
     const usdcEvm = entityToEvm(config().USDC_TOKEN_ID);
@@ -389,6 +393,7 @@ export class Lien {
       principal: loan.principal,
       debt: loan.debt,
       shareBps: loan.share_bps,
+      defaultShareBps: loan.default_share_bps,
       dueAt: loan.due_at,
       tx,
     });

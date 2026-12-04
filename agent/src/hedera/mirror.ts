@@ -119,6 +119,17 @@ export class Mirror {
     );
     return body.messages.map((m) => ({ ...m, json: safeJson(Buffer.from(m.message, "base64").toString("utf8")) }));
   }
+
+  /** Every message on a topic, oldest first. */
+  async allTopicMessages(topicId: string) {
+    const out: Awaited<ReturnType<Mirror["topicMessages"]>> = [];
+    for (let since = 0; ; ) {
+      const page = await this.topicMessages(topicId, { sinceSeq: since, limit: 100 });
+      out.push(...page);
+      if (page.length < 100) return out;
+      since = page[page.length - 1].sequence_number;
+    }
+  }
 }
 
 export class MirrorNotFound extends Error {}

@@ -124,10 +124,27 @@ npm test
 npm run setup:topics            # HCS ledger + decisions topics -> deployments/hcs.json
 npm run setup:erc8004           # ERC-8004 agent id            -> deployments/erc8004.json
 npm run setup:identity          # lien.eth resolver, records, subregistry
+npm run setup:fleet             # <borrower>.lien.eth fleet: hot key, fleet resolver, per-record roles
 npm start                       # API + MCP on :8402, keeper loop
 ```
 
 On Windows, run commands from a terminal whose current folder uses an upper-case drive letter (`C:\...`). When a shell starts in `c:\...` (lower case, as some editors do), Node can load test-runner modules twice and the test tools fail with misleading errors.
+
+## Deploying (Render or Railway)
+
+The repo has a `Dockerfile` (agent + public `deployments/`) and a Render blueprint (`render.yaml`).
+Lien keeps no state that only lives on the server: on an empty disk it **rebuilds its borrowers, loans
+and books from the HCS ledger topic** at startup, so an ephemeral filesystem is fine.
+
+1. Push the repo to GitHub.
+2. **Render:** New + > Blueprint > this repo. **Railway:** New Project > Deploy from GitHub repo (it uses the Dockerfile).
+3. Set the secrets from your local `.env`: `LIEN_ACCOUNT_ID`, `LIEN_EVM_PRIVATE_KEY`, `SEPOLIA_PRIVATE_KEY`,
+   `ENS_AGENT_PRIVATE_KEY`, `GEMINI_API_KEY`, `OWNER_TOKEN`, and `PUBLIC_URL` (the service's https URL).
+4. When `<PUBLIC_URL>/health` answers, point lien.eth and the ERC-8004 entry at it (from your machine):
+   `PUBLIC_URL=https://<your-service> npm run update:url` in `agent/`.
+5. Stop any local `npm start`, so only one keeper runs.
+
+Render's free plan sleeps after inactivity, which pauses the keeper; a paid instance or Railway keeps it running.
 
 ## Using Lien as a borrower
 

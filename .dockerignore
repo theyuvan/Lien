@@ -1,0 +1,9 @@
+.git
+.env
+*.env.local
+**/node_modules
+data/
+contracts/
+**/*.sqlite
+**/*.sqlite-*
+Lien credit for AI agents (refined plan).md

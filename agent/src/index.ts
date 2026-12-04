@@ -4,12 +4,15 @@ import { Lien } from "./lien.js";
 import { Keeper } from "./keeper.js";
 import { createApp } from "./server/api.js";
 import { log } from "./log.js";
+import { rebuildFromHcs, backfillRegistrations } from "./rebuild.js";
 
 async function main() {
   const c = config();
   if (!c.HCS_LEDGER_TOPIC || !c.HCS_DECISIONS_TOPIC) log.warn("HCS topics not set: run `npm run setup:topics` and add them to .env");
   const store = new Store();
+  await rebuildFromHcs(store).catch((e) => log.error("rebuild from HCS failed", e));
   const lien = new Lien(store);
+  await backfillRegistrations(store, lien.books).catch((e) => log.error("HCS backfill failed", e));
   const keeper = new Keeper(lien);
   const app = createApp(lien);
   app.listen(c.PORT, () => {

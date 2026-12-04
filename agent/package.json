@@ -17,7 +17,8 @@
     "associate": "tsx scripts/associate-usdc.ts",
     "register-name": "tsx scripts/register-ens-name.ts",
     "demo:setup": "tsx scripts/demo/setup.ts",
-    "setup:fleet": "tsx scripts/setup-fleet.ts"
+    "setup:fleet": "tsx scripts/setup-fleet.ts",
+    "update:url": "tsx scripts/update-public-url.ts"
   },
   "license": "ISC",
   "dependencies": {
