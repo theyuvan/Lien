@@ -12,10 +12,11 @@ import { paymentMiddleware, x402ResourceServer } from "@x402/express";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { ROOT } from "../../src/config.js";
+import { actor } from "./actors.js";
 
 const network = (process.env.HEDERA_NETWORK === "mainnet" ? "hedera:mainnet" : "hedera:testnet") as `hedera:${string}`;
 const usdcId = process.env.USDC_TOKEN_ID ?? "0.0.429274";
-const name = process.env.BORROWER_ENS_NAME ?? "shop.eth";
+const name = process.env.BORROWER_ENS_NAME ?? actor("shop")?.ensName ?? "shop.eth";
 const saved = path.join(ROOT, "data", `borrower-${name}.json`);
 const payTo = process.env.SHOP_PAYTO ?? (fs.existsSync(saved) ? JSON.parse(fs.readFileSync(saved, "utf8")).payTo : undefined);
 if (!payTo) throw new Error("set SHOP_PAYTO (the split contract id) or register the borrower first");

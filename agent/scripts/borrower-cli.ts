@@ -3,6 +3,7 @@
  * One ECDSA key controls the borrower's Hedera account and its Sepolia wallet (same EVM address).
  *
  *   BORROWER_PRIVATE_KEY=0x... LIEN_URL=http://localhost:8402 npm run borrower -- <command> [--name x.eth] ...
+ *   npm run borrower -- <command> --as shop|cheater     (uses the demo actors from `npm run demo:setup`)
  *
  * Commands:
  *   register  --name x.eth           get a split (your x402 payTo)
@@ -20,6 +21,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { ROOT } from "../src/config.js";
 import { dnsEncode, evmCoinType, labelhash } from "../src/util/ids.js";
+import { actor } from "./demo/actors.js";
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -27,13 +29,17 @@ const opt = (k: string) => {
   const i = args.indexOf(`--${k}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const name = opt("name") ?? process.env.BORROWER_ENS_NAME;
-const key = process.env.BORROWER_PRIVATE_KEY as Hex | undefined;
+const as = opt("as") as "shop" | "cheater" | undefined;
+const demo = !process.env.BORROWER_PRIVATE_KEY ? actor(as ?? "shop") : undefined;
+const name = opt("name") ?? process.env.BORROWER_ENS_NAME ?? demo?.ensName;
+const key = (process.env.BORROWER_PRIVATE_KEY ?? demo?.key) as Hex | undefined;
 if (!cmd || !name || !key) {
-  console.error("usage: BORROWER_PRIVATE_KEY=0x.. npm run borrower -- <register|point|apply|lock|accept|status|pay> --name x.eth [--url U]");
+  console.error("usage: npm run borrower -- <register|point|apply|lock|accept|status|pay> [--as shop|cheater] [--name x.eth] [--url U]");
+  console.error("(set BORROWER_PRIVATE_KEY for a real borrower, or run `npm run demo:setup` first for the demo actors)");
   process.exit(1);
 }
 const lienUrl = process.env.LIEN_URL ?? "http://localhost:8402";
+console.log(`[${name} ${privateKeyToAccount((key.startsWith("0x") ? key : `0x${key}`) as Hex).address}]`);
 const account = privateKeyToAccount(key.startsWith("0x") ? key : (`0x${key}` as Hex));
 const transport = http(process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com");
 const sep = { public: createPublicClient({ chain: sepolia, transport }), wallet: createWalletClient({ chain: sepolia, transport, account }) };
