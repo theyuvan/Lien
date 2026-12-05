@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum, type SimulationNodeDatum } from "d3-force";
 import type { Graph, GraphLink, GraphNode } from "@/lib/api";
@@ -39,29 +39,48 @@ function layout(graph: Graph) {
     n.x = Math.max(30, Math.min(W - 30, n.x ?? 0));
     n.y = Math.max(30, Math.min(H - 30, n.y ?? 0));
   }
-  return { nodes, links };
+  // fit the view to where the nodes came to rest, with room for the labels under the squares
+  const PAD = 56;
+  const xs = nodes.map((n) => n.x ?? 0), ys = nodes.map((n) => n.y ?? 0);
+  const x0 = Math.min(...xs) - PAD, y0 = Math.min(...ys) - PAD;
+  const box = { x: x0, y: y0, w: Math.max(320, Math.max(...xs) + PAD - x0), h: Math.max(220, Math.max(...ys) + PAD + 16 - y0) };
+  return { nodes, links, box };
 }
 
 export function CreditMap({ graph }: { graph: Graph }) {
   const router = useRouter();
-  const { nodes, links } = useMemo(() => layout(graph), [graph]);
+  const { nodes, links, box } = useMemo(() => layout(graph), [graph]);
   const [hover, setHover] = useState<N | null>(null);
+  // view units per rendered pixel, so labels stay at least 12px on any screen
+  const ref = useRef<SVGSVGElement>(null);
+  const [px, setPx] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setPx(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const k = px ? box.w / px : 1;
+  const labels = px >= 560; // on a phone the names go in the key under the map
+  const fs = (n: number) => Math.max(n, 12 * k);
+  const borrowers = nodes.filter((n) => n.kind === "borrower");
   const maxAmount = Math.max(1, ...graph.links.filter((l) => l.amount).map((l) => Number(l.amount)));
 
   const open = (n: N) => {
-    if (n.kind === "borrower") router.push(`/terminal/name/${n.label}`);
+    if (n.kind === "borrower") router.push(`/agents/${n.label}`);
     else window.open(hashscan.account(n.id), "_blank", "noreferrer");
   };
 
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Credit map: Lien, its borrowers' splits, and every account that paid them, with self-funded payers in red">
+    <div data-ui="credit-map" className="relative">
+      <svg ref={ref} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} className="h-auto w-full" role="img" aria-label="Credit map: Lien, its borrowers' splits, and every account that paid them, with self-funded payers in red">
         <defs>
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
             <path d="M40 0H0V40" fill="none" stroke="#1c1914" strokeWidth="1" />
           </pattern>
         </defs>
-        <rect width={W} height={H} fill="url(#grid)" />
+        <rect x={box.x} y={box.y} width={box.w} height={box.h} fill="url(#grid)" />
         <g>
           {links.map((l, i) => {
             const s = l.source as N;
@@ -106,7 +125,7 @@ export function CreditMap({ graph }: { graph: Graph }) {
               return (
                 <g key={n.id} transform={`translate(${n.x},${n.y})`} {...common}>
                   <rect x={-26} y={-26} width={52} height={52} fill="#ffb000" />
-                  <text y={4} textAnchor="middle" className="fig" fontSize="12" fontWeight="700" fill="#0c0b09">
+                  <text y={4} textAnchor="middle" className="fig" fontSize={Math.min(16, fs(12))} fontWeight="700" fill="#0c0b09">
                     LIEN
                   </text>
                 </g>
@@ -115,12 +134,14 @@ export function CreditMap({ graph }: { graph: Graph }) {
               return (
                 <g key={n.id} transform={`translate(${n.x},${n.y})`} {...common}>
                   <rect x={-14} y={-14} width={28} height={28} fill="#0c0b09" stroke={active ? "#ffb000" : "#ece7dc"} strokeWidth={1.5} />
-                  <text y={5} textAnchor="middle" className="fig" fontSize="12" fill="#ece7dc">
+                  <text y={Math.min(6, fs(12) / 2.4)} textAnchor="middle" className="fig" fontSize={Math.min(20, fs(12))} fill="#ece7dc">
                     {n.tier}
                   </text>
-                  <text y={30} textAnchor="middle" className="fig" fontSize="11" fill={active ? "#ffb000" : "#b9b2a5"}>
-                    {n.label}
-                  </text>
+                  {labels && (
+                    <text y={18 + fs(12)} textAnchor="middle" className="fig" fontSize={fs(12)} fill={active ? "#ffb000" : "#b9b2a5"}>
+                      {n.label}
+                    </text>
+                  )}
                 </g>
               );
             const r = n.kind === "funder" ? 5 : 6;
@@ -139,7 +160,7 @@ export function CreditMap({ graph }: { graph: Graph }) {
           })}
         </g>
       </svg>
-      <div className="pointer-events-none border-t border-rule bg-ground/95 p-3 text-sm md:absolute md:bottom-3 md:left-3 md:max-w-sm md:border md:border-rule-strong" aria-live="polite">
+      <div className="min-h-[5.5rem] border-t border-rule p-3 text-sm" aria-live="polite">
         {hover ? (
           <>
             <div className="fig text-bone">{hover.label}</div>
@@ -156,7 +177,19 @@ export function CreditMap({ graph }: { graph: Graph }) {
                 ))}
           </>
         ) : (
-          <p className="text-bone-2">Point at a dot. Squares are borrowers' splits, circles the accounts that paid them. Red was funded by the borrower itself and does not count.</p>
+          <p className="max-w-[68ch] text-bone-2">
+            Tap or point at a mark. Squares are borrowers&rsquo; splits, with their credit tier inside (A best, D new). Circles are the accounts that paid them. Red was funded by the borrower itself and does not count.
+          </p>
+        )}
+        {!labels && borrowers.length > 0 && (
+          <ul className="fig mt-3 space-y-1 border-t border-rule pt-2 text-xs text-bone-2">
+            {borrowers.map((b) => (
+              <li key={b.id} className="flex justify-between gap-3">
+                <span className="min-w-0 truncate">{b.label}</span>
+                <span className="text-bone">tier {b.tier}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </div>

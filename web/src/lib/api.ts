@@ -192,9 +192,26 @@ export interface TopicMessage {
 export async function topicLatest(topicId: string, limit = 50): Promise<TopicMessage[]> {
   const res = await fetch(`${MIRROR}/api/v1/topics/${topicId}/messages?order=desc&limit=${limit}`);
   if (!res.ok) throw new ApiError(`mirror ${res.status}`, res.status);
-  const body = (await res.json()) as { messages: { sequence_number: number; consensus_timestamp: string; message: string }[] };
-  return body.messages.map((m) => {
-    const text = decodeBase64(m.message);
+  const body = (await res.json()) as {
+    messages: { sequence_number: number; consensus_timestamp: string; message: string; chunk_info?: { initial_transaction_id: { account_id: string; transaction_valid_start: string; nonce?: number }; number: number; total: number } | null }[];
+  };
+  // HCS splits messages over 1 KB into chunks: join them (oldest first), keeping the last chunk's place
+  const parts = new Map<string, string[]>();
+  const joined: { sequence_number: number; consensus_timestamp: string; text: string }[] = [];
+  for (const m of [...body.messages].reverse()) {
+    const ci = m.chunk_info;
+    if (ci && ci.total > 1) {
+      const key = `${ci.initial_transaction_id.account_id}@${ci.initial_transaction_id.transaction_valid_start}/${ci.initial_transaction_id.nonce ?? 0}`;
+      const p = parts.get(key) ?? [];
+      p[ci.number - 1] = decodeBase64(m.message);
+      parts.set(key, p);
+      if (p.filter((x) => x !== undefined).length < ci.total) continue;
+      parts.delete(key);
+      joined.push({ sequence_number: m.sequence_number, consensus_timestamp: m.consensus_timestamp, text: p.join("") });
+    } else joined.push({ sequence_number: m.sequence_number, consensus_timestamp: m.consensus_timestamp, text: decodeBase64(m.message) });
+  }
+  return joined.reverse().map((m) => {
+    const text = m.text;
     let json: Record<string, any> | null = null;
     try {
       const parsed = JSON.parse(text);

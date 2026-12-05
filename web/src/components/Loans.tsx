@@ -31,7 +31,7 @@ export function LoansTable({ limit, highlight }: { limit?: number; highlight?: s
   if (!rows.length)
     return (
       <p className="text-sm text-bone-2">
-        No loans yet. An agent with three independent paying customers can apply over MCP or from <Link className="text-amber underline" href="/terminal/borrow">Borrow</Link>.
+        No loans yet. An agent with three independent paying customers can apply over MCP or from <Link className="text-amber underline" href="/borrow">Borrow</Link>.
       </p>
     );
   return (
@@ -53,12 +53,12 @@ export function LoansTable({ limit, highlight }: { limit?: number; highlight?: s
               <tr key={l.loanId} className={`transition-colors hover:bg-panel-2 ${highlight === l.loanId ? "bg-amber/10" : ""}`}>
                 <td className="fig px-3 py-2 text-bone-2">{l.loanId}</td>
                 <td className="px-3 py-2">
-                  <Link href={`/terminal/name/${l.ensName}`} className="underline decoration-rule-strong hover:text-amber hover:decoration-amber">
+                  <Link href={`/agents/${l.ensName}`} className="underline decoration-rule-strong hover:text-amber hover:decoration-amber">
                     {l.ensName}
                   </Link>
                   <span className="ml-2 text-xs">
                     <Ext href={hashscan.contract(l.split.contractId)}>
-                      <span className="fig text-bone-3">{l.split.contractId}</span>
+                      <span className="text-bone-3">split </span><span className="fig text-bone-3">{l.split.contractId}</span>
                     </Ext>
                   </span>
                 </td>

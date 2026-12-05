@@ -11,7 +11,7 @@ export const LEDGER_TOPIC = process.env.NEXT_PUBLIC_HCS_LEDGER ?? "0.0.11727293"
 export const DECISIONS_TOPIC = process.env.NEXT_PUBLIC_HCS_DECISIONS ?? "0.0.11727294";
 
 const NameLink = ({ name }: { name: string }) => (
-  <Link href={`/terminal/name/${name}`} className="text-bone underline decoration-rule-strong hover:text-amber hover:decoration-amber">
+  <Link href={`/agents/${name}`} className="text-bone underline decoration-rule-strong hover:text-amber hover:decoration-amber">
     {name}
   </Link>
 );
@@ -42,7 +42,7 @@ export function ledgerLine(m: TopicMessage): { verb: string; tone: "live" | "res
       </>, proof: null };
     case "cost":
       return { verb: "cost", tone: "rest", body: <>
-        {e.source} <span className="fig">{usd(e.usd, e.usd < 0.01 ? 6 : 4)}</span>{e.note ? <span className="text-bone-3"> · {e.note}</span> : null}
+        {e.source} <span className="fig">{usd(e.usd, e.usd < 0.01 ? 6 : 4)}</span>{e.note ? <span className="text-bone-3">, {e.note}</span> : null}
       </>, proof: null };
     case "loan.closed":
       return { verb: "release", tone: "live", body: <>
@@ -52,19 +52,29 @@ export function ledgerLine(m: TopicMessage): { verb: string; tone: "live" | "res
       return { verb: "overdue", tone: "fail", body: <>
         loan <span className="fig">{e.loanId}</span> past due, <span className="fig">{usdc(e.debtLeft)}</span> left; split takes the default share
       </>, proof: null };
+    case "repay-rule": {
+      // the lien.repay ENS record: who an x402 buyer must pay while the loan is open
+      let rule: { payTo?: string; shareBps?: number } = {};
+      try { rule = JSON.parse(e.rule); } catch { /* older or malformed rule: show the name only */ }
+      return { verb: "repay rule", tone: "rest", body: <>
+        <NameLink name={e.name} /> now tells buyers to pay split{rule.payTo ? <> <span className="fig">{rule.payTo}</span></> : null}{rule.shareBps ? <>, <span className="fig">{(rule.shareBps / 100).toFixed(2)}%</span> to Lien</> : null} (ENS record lien.repay)
+      </>, proof: e.tx ? <SepoliaTx hash={e.tx} /> : null };
+    }
     case "treasury":
       return { verb: "treasury", tone: e.paused ? "fail" : "rest", body: <>
-        <span className="fig">{usdc(e.usdc)}</span> USDC, <span className="fig">{(Number(e.hbar) / 1e8).toFixed(2)}</span> HBAR, utilisation <span className="fig">{Math.round(e.utilisation * 100)}%</span>{e.paused ? " · paused" : ""}
+        <span className="text-bone-3">hourly snapshot: </span>
+        <span className="fig">{usdc(e.usdc)}</span> USDC, <span className="fig">{(Number(e.hbar) / 1e8).toFixed(2)}</span> HBAR, utilisation <span className="fig">{Math.round(e.utilisation * 100)}%</span>{e.paused ? ", paused" : ""}
       </>, proof: null };
     case "fleet.spawn":
     case "fleet.regrow":
     case "fleet.update":
     case "fleet.prune":
       return { verb: e.kind.replace("fleet.", "fleet "), tone: e.kind === "fleet.prune" ? "fail" : "rest", body: <>
-        <span className="fig">{e.name}</span>{e.tier ? <> tier <span className="fig">{e.tier}</span></> : null}{e.reason ? <span className="text-bone-3"> · {e.reason}</span> : null}
+        <span className="fig">{e.name}</span>{e.tier ? <> tier <span className="fig">{e.tier}</span></> : null}{e.reason ? <span className="text-bone-3">, {e.reason}</span> : null}
       </>, proof: e.tx ? <SepoliaTx hash={e.tx} /> : null };
     default:
-      return { verb: e.kind ?? "note", tone: "rest", body: <span className="text-bone-2">{m.text.slice(0, 140)}</span>, proof: null };
+      // never dump raw JSON: unknown kinds show their name and loan, if any
+      return { verb: String(e.kind ?? "note").replace(/[.-]/g, " "), tone: "rest", body: <span className="text-bone-2">{e.loanId ? <>loan <span className="fig">{e.loanId}</span></> : m.json ? "recorded" : m.text.slice(0, 140)}</span>, proof: null };
   }
 }
 
@@ -82,7 +92,7 @@ function decisionLine(m: TopicMessage): { verb: string; tone: "live" | "rest" | 
     body: (
       <>
         <NameLink name={e.applicant} />
-        {e.terms ? <> · limit <span className="fig">{usdc(e.terms.limit)}</span> at <span className="fig">{(e.terms.shareBps / 100).toFixed(2)}%</span></> : null}
+        {e.terms ? <>, limit <span className="fig">{usdc(e.terms.limit)}</span> at <span className="fig">{(e.terms.shareBps / 100).toFixed(2)}%</span></> : null}
         <span className="block truncate text-bone-3" title={(e.reasons ?? []).map(prettyReason).join("\n")}>{prettyReason((e.reasons ?? [])[0] ?? "")}</span>
       </>
     ),
@@ -110,7 +120,7 @@ function Feed({ topic, render, limit, title }: { topic: string; render: typeof l
         return (
           <li key={m.seq} className={`grid grid-cols-[3.2rem_1fr] items-baseline gap-x-3 gap-y-0.5 py-1.5 text-sm sm:grid-cols-[3.2rem_6.5rem_1fr_auto] ${fresh ? "arrive" : ""}`}>
             <span className="fig text-xs text-bone-3">#{m.seq}</span>
-            <span className={`fig text-xs uppercase tracking-wider ${l.tone === "live" ? "text-amber" : l.tone === "fail" ? "text-red" : "text-bone-2"}`}>{l.verb}</span>
+            <span className={`text-[13px] ${l.tone === "live" ? "font-semibold text-ink" : l.tone === "fail" ? "font-semibold text-stop" : "text-ink-2"}`}>{l.verb}</span>
             <span className="col-start-2 min-w-0 sm:col-start-auto">{l.body}</span>
             <span className="col-start-2 flex items-center gap-3 text-xs sm:col-start-auto">
               {l.proof}
