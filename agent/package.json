@@ -21,7 +21,10 @@
     "update:url": "tsx scripts/update-public-url.ts",
     "e2e": "tsx scripts/e2e.ts",
     "verify": "tsx scripts/verify.ts",
-    "setup:live": "tsx scripts/setup-live.ts"
+    "setup:live": "tsx scripts/setup-live.ts",
+    "demo:fleet": "tsx scripts/demo/fleet.ts",
+    "demo:data": "tsx scripts/demo/data-agent.ts",
+    "demo:reclaim": "tsx scripts/demo/reclaim.ts"
   },
   "license": "ISC",
   "dependencies": {
