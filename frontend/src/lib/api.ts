@@ -156,6 +156,8 @@ export interface NameView {
   lienLoan: string | null;
   mcp: string | null;
   agentContext: string | null;
+  /** the ENS `description` text record: what this agent does */
+  description?: string | null;
   lockedByVault: boolean;
 }
 

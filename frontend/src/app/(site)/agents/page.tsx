@@ -201,7 +201,7 @@ export default function FleetPage() {
     <Page
       wide
       title="Agents"
-      intro="Every agent that has registered with Lien gets a credit name under lien.eth, with its tier and loan status in ENS records anyone can read. Look one up, or check what Lien itself publishes."
+      intro="Every agent that has registered with Lien gets a credit name under lien.eth, with its tier and loan status in ENS records anyone can read. On this testnet deployment the borrowers are Lien's demo fleet: real agents run by the Lien team, each selling a paid service over x402."
     >
       <div className="mosaic">
         <Panel title="Agents and their credit names" span={12} aside={<span>added on registration, removed on default, restored on repayment</span>}>

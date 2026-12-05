@@ -28,6 +28,7 @@ function NameRecords({ name }: { name: string }) {
       <Rows
         rows={[
           ["name", <Ext key="n" href={ensApp(name)}>{name}</Ext>],
+          ["description", <span key="d" className="text-ink-2">{data.description ?? "—"}</span>],
           ["owner", <Hash key="o" value={data.owner} href={data.owner ? etherscan.address(data.owner) : undefined} />],
           ["resolver", <Hash key="r" value={data.resolver} href={data.resolver ? etherscan.address(data.resolver) : undefined} />],
           ["pays to (ENSIP-11, Hedera)", <Hash key="p" value={data.hederaPaymentAddress} />],
@@ -122,6 +123,7 @@ export function NameScreen({ params }: { params: Promise<{ name: string }> }) {
   const loans = useQuery({ queryKey: ["loans"], queryFn: () => api<Loan[]>("/loans"), refetchInterval: 10_000 });
   const apps = useQuery({ queryKey: ["applications"], queryFn: () => api<Application[]>("/applications"), refetchInterval: 15_000 });
 
+  const records = useQuery({ queryKey: ["name", name], queryFn: () => api<NameView>(`/names/${name}`), refetchInterval: 20_000 });
   const b = borrowers.data?.find((x) => x.ensName === name);
   const myLoans = (loans.data ?? []).filter((l) => l.ensName === name && l.status !== "cancelled");
   const myApps = (apps.data ?? []).filter((a) => a.ensName === name);
@@ -131,6 +133,7 @@ export function NameScreen({ params }: { params: Promise<{ name: string }> }) {
       <section className="mb-8 flex flex-wrap items-end justify-between gap-6 border-b border-rule pb-6">
         <div>
           <h1 className="fig text-[30px] font-bold text-ink sm:text-[36px]">{name}</h1>
+          {records.data?.description && <p className="mt-2 max-w-[60ch] text-[18px] text-ink">{records.data.description}</p>}
           <p className="mt-2 text-[16px] text-ink-2">
             {b ? (
               <>
