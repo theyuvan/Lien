@@ -19,7 +19,7 @@ export class Books {
     }
   }
 
-  async revenue(source: "interest" | "lien-pay-fee" | "report", amount: bigint, ref: string, payer?: string) {
+  async revenue(source: "interest" | "lien-pay-fee" | "report" | "setup-fee" | "pool-fee" | "junior-yield", amount: bigint, ref: string, payer?: string) {
     if (amount <= 0n) return;
     const { seq } = await this.post({ kind: "revenue", source, amount: amount.toString(), ref, payer });
     this.store.book("revenue", source, amount, toDisplay(amount), ref, seq);

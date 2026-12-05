@@ -1,10 +1,11 @@
 import { getAddress } from "viem";
 import { config } from "./config.js";
-import type { Lien } from "./lien.js";
+import { seniorInterestLog, type Lien } from "./lien.js";
 import { Mirror } from "./hedera/mirror.js";
 import { Fleet, fleetName, type FleetRecord } from "./ens/fleet.js";
 import { fmtUsdc, usdc } from "./util/units.js";
 import type { LoanRow } from "./store.js";
+import { splitPayments } from "./underwriting/sources.js";
 import { log } from "./log.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -49,6 +50,9 @@ export class Keeper {
     // Loans repaid on chain whose name release failed earlier: retry.
     for (const l of this.lien.store.loans("repaid")) await this.close(l.loan_id);
     await this.collect();
+    await this.settlePool().catch((e) => log.error("pool settlement failed; will retry", e));
+    await this.guardian().catch((e) => log.error("guardian failed", e));
+    await this.syncRepayRules().catch((e) => log.error("lien.repay sync failed", e));
     await this.expireOffers();
     await this.reconcileFleet().catch((e) => log.error("fleet reconcile failed", e));
     await this.hourly();
@@ -146,8 +150,20 @@ export class Keeper {
             debtLeft: (event?.debtLeft ?? 0n).toString(),
             tx,
           });
-          await books.revenue("interest", interestPart, tx, b.ens_name);
           await books.revenue("lien-pay-fee", feePart, tx, b.ens_name);
+          // The first loan's setup fee is Lien's (it paid for the split), never the pool's.
+          const setupFee = BigInt(store.get(`setup-fee:${loan.loan_id}`) ?? "0");
+          const setupPart = BigInt(loan.interest) === 0n ? 0n : (interestPart * setupFee) / BigInt(loan.interest);
+          await books.revenue("setup-fee", setupPart, tx, b.ens_name);
+          if (this.lien.pool) {
+            // Pool-funded: its share of this repayment is owed back to it (Lien Pay draws were Lien's own money).
+            const principal = BigInt(loan.principal);
+            const drawn = BigInt(loan.drawn_total) - BigInt(loan.fees_total);
+            const principalPart = toLender - incomePart;
+            this.addPoolOwed(loan.loan_id, (principalPart * principal) / (principal + drawn), interestPart - setupPart);
+          } else {
+            await books.revenue("interest", interestPart - setupPart, tx, b.ens_name);
+          }
           log.info(`repayment ${fmtUsdc(toLender)} USDC on loan ${loan.loan_id} (${why})`, { debtLeft: fmtUsdc(event?.debtLeft ?? 0n) });
         }
         if (repaid) {
@@ -171,6 +187,82 @@ export class Keeper {
           log.warn(`loan ${loan.loan_id} is overdue; split now takes ${s.defaultShareBps / 100}%`);
         }
       }
+    }
+  }
+
+  /**
+   * Guardian mode: Lien keeps watching income after it lends. If the split's recent income falls
+   * below GUARDIAN_DROP of the daily income the loan was underwritten on, it switches the split to
+   * the step-up share the borrower signed for and pauses Lien Pay draws; when income recovers, it
+   * steps back down. Every change goes to HCS with the numbers behind it.
+   */
+  private async guardian() {
+    const c = config();
+    const { store, splits, books } = this.lien;
+    if (now() - Number(store.get("guardian_checked") ?? 0) < 600) return;
+    store.set("guardian_checked", String(now()));
+    const windowSec = c.GUARDIAN_WINDOW_DAYS * 86400;
+    for (const loan of store.loans("open")) {
+      if (now() > loan.due_at || !loan.opened_at || now() - loan.opened_at < windowSec) continue;
+      if (loan.step_share_bps <= loan.share_bps) continue; // nothing pre-agreed to step to
+      const app = store.application(loan.application_id);
+      const r7 = app ? BigInt((JSON.parse(app.evidence_json) as { revenue?: { r7?: string } }).revenue?.r7 ?? "0") : 0n;
+      if (r7 === 0n) continue;
+      const baselineDaily = r7 / 7n;
+      const payments = await splitPayments(loan.split_contract_id, now() - windowSec);
+      const recentDaily = payments.reduce((s, p) => s + p.amount, 0n) / BigInt(c.GUARDIAN_WINDOW_DAYS);
+      const low = Number(recentDaily) < Number(baselineDaily) * c.GUARDIAN_DROP;
+      const next = low ? "watch" : "ok";
+      if (next === loan.guardian) continue;
+      const tx = await splits.setStepped(getAddress(loan.split_evm), low);
+      store.setLoan(loan.loan_id, { guardian: next });
+      const shareBps = low ? loan.step_share_bps : loan.share_bps;
+      await books.post({ kind: "guardian", loanId: loan.loan_id, action: low ? "step-up" : "step-down", shareBps, recentDaily: recentDaily.toString(), baselineDaily: baselineDaily.toString(), tx });
+      log.warn(`guardian: loan ${loan.loan_id} ${low ? "stepped up" : "stepped down"} to ${shareBps / 100}%`, { recentDaily: fmtUsdc(recentDaily), baselineDaily: fmtUsdc(baselineDaily) });
+    }
+  }
+
+  /** Keeps `lien.repay` on every locked name equal to the loan's current rule (retries on failure). */
+  private async syncRepayRules() {
+    const { store, vault, books } = this.lien;
+    if (!(await vault.supportsRepayRule())) return;
+    for (const loan of store.loans("open")) {
+      const rule = this.lien.repayRule(loan);
+      if (store.get(`repay-rule:${loan.loan_id}`) === rule) continue;
+      const v = await vault.getLoan(BigInt(loan.loan_id));
+      if (v.statusName !== "Locked") continue;
+      const tx = await vault.setRepayRule(v.lockResolver, v.dnsName, rule);
+      store.set(`repay-rule:${loan.loan_id}`, rule);
+      await books.post({ kind: "repay-rule", loanId: loan.loan_id, name: loan.ens_name, rule, tx });
+      log.info(`lien.repay set on ${loan.ens_name}`, { rule });
+    }
+  }
+
+  private addPoolOwed(loanId: string, principal: bigint, interest: bigint) {
+    const { store } = this.lien;
+    const [p, i] = (store.get(`pool-owed:${loanId}`) ?? "0,0").split(",").map(BigInt);
+    store.set(`pool-owed:${loanId}`, `${p + principal},${i + interest}`);
+  }
+
+  /**
+   * Pays the pool what it is owed: principal + interest; the pool lets Lien keep its fee and
+   * shares the rest between the junior layer (Lien's capital) and the senior layer (lenders).
+   * Only Lien's fee and its junior yield are booked as revenue; senior interest belongs to lenders.
+   */
+  private async settlePool() {
+    const { store, books, pool } = this.lien;
+    if (!pool) return;
+    for (const loan of store.loans()) {
+      const owed = store.get(`pool-owed:${loan.loan_id}`);
+      if (!owed || owed === "0,0") continue;
+      const [principal, interest] = owed.split(",").map(BigInt);
+      const r = await pool.repay(loan.loan_id, principal, interest);
+      store.set(`pool-owed:${loan.loan_id}`, "0,0");
+      await books.post({ kind: "pool.repay", loanId: loan.loan_id, principal: principal.toString(), interest: interest.toString(), fee: r.fee.toString(), toJunior: r.toJunior.toString(), toSenior: r.toSenior.toString(), tx: r.tx });
+      await books.revenue("pool-fee", r.fee, r.tx, loan.ens_name);
+      await books.revenue("junior-yield", r.toJunior, r.tx, loan.ens_name);
+      seniorInterestLog(store, r.toSenior);
+      log.info(`pool repaid for loan ${loan.loan_id}`, { principal: fmtUsdc(principal), interest: fmtUsdc(interest), lenders: fmtUsdc(r.toSenior) });
     }
   }
 
@@ -229,6 +321,10 @@ export class Keeper {
     if (evm > 0n) await books.cost("hedera-gas", evm, (Number(evm) / 1e8) * usdPerHbar, `gas:${since}-${t}`, "EVM gas: splits, loans, distribute()");
     const snap = await this.lien.treasury.snapshot();
     await books.post({ kind: "treasury", usdc: snap.usdcBalance.toString(), hbar: snap.hbarTinybar.toString(), utilisation: Math.round(snap.utilisation * 1000) / 1000, paused: snap.paused });
+    if (this.lien.pool) {
+      const p = await this.lien.pool.state();
+      await books.post({ kind: "pool", total: p.totalAssets.toString(), junior: p.junior.toString(), senior: p.senior.toString(), lent: p.lent.toString(), utilisationBps: p.utilisationBps, queue: p.queue, sharePrice: p.sharePrice.toString() });
+    }
     store.set("fees_checkpoint", String(t));
   }
 }

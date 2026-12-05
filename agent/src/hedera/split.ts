@@ -27,7 +27,12 @@ export const splitAbi = parseAbi([
   "function totalToBorrower() view returns (uint256)",
   "function currentShareBps() view returns (uint16)",
   "function associate()",
-  "function openLoan(uint256 loanId, uint256 principal, uint256 debt, uint16 shareBps, uint16 defaultShareBps, uint64 dueAt, uint256 deadline, bytes borrowerSig)",
+  "function openLoan(uint256 loanId, uint256 principal, uint256 debt, uint16 shareBps, uint16 stepShareBps, uint16 defaultShareBps, uint64 dueAt, uint256 deadline, bytes borrowerSig)",
+  "function stepShareBps() view returns (uint16)",
+  "function baseShareBps() view returns (uint16)",
+  "function stepUp()",
+  "function stepDown()",
+  "event ShareChanged(uint256 indexed loanId, uint16 shareBps, bool stepped)",
   "function drawDebt(uint256 amount, bytes32 ref, uint256 deadline, bytes borrowerSig)",
   "function distribute() returns (uint256 toLender, uint256 toBorrower)",
   "event Distributed(uint256 indexed loanId, uint256 received, uint256 toLender, uint256 toBorrower, uint256 debtLeft, bool defaulted)",
@@ -61,7 +66,9 @@ export interface SplitState {
 }
 
 /** EIP-712 terms the borrower signs; the split only opens a loan with this exact signature. */
-export function termsTypedData(split: Address, t: { loanId: bigint; principal: bigint; debt: bigint; shareBps: number; defaultShareBps: number; dueAt: bigint; deadline: bigint }) {
+export type SignedTerms = { loanId: bigint; principal: bigint; debt: bigint; shareBps: number; stepShareBps: number; defaultShareBps: number; dueAt: bigint; deadline: bigint };
+
+export function termsTypedData(split: Address, t: SignedTerms) {
   return {
     domain: { name: "LienSplit", version: "1", chainId: HEDERA_CHAIN_ID(), verifyingContract: split },
     types: {
@@ -71,6 +78,7 @@ export function termsTypedData(split: Address, t: { loanId: bigint; principal: b
         { name: "principal", type: "uint256" },
         { name: "debt", type: "uint256" },
         { name: "shareBps", type: "uint16" },
+        { name: "stepShareBps", type: "uint16" },
         { name: "defaultShareBps", type: "uint16" },
         { name: "dueAt", type: "uint64" },
         { name: "deadline", type: "uint256" },
@@ -212,9 +220,15 @@ export class SplitService {
     return (await this.needsAssociation(borrower)) ? ASSOCIATING_TRANSFER_GAS : PAYOUT_GAS;
   }
 
-  async openLoan(split: Address, t: { loanId: bigint; principal: bigint; debt: bigint; shareBps: number; defaultShareBps: number; dueAt: bigint; deadline: bigint }, sig: Hex) {
+  async openLoan(split: Address, t: SignedTerms, sig: Hex) {
     const borrower = (await this.read(split)).borrower;
-    const receipt = await this.write(split, "openLoan", [t.loanId, t.principal, t.debt, t.shareBps, t.defaultShareBps, t.dueAt, t.deadline, sig], await this.payoutFloor(borrower));
+    const receipt = await this.write(split, "openLoan", [t.loanId, t.principal, t.debt, t.shareBps, t.stepShareBps, t.defaultShareBps, t.dueAt, t.deadline, sig], await this.payoutFloor(borrower));
+    return receipt.transactionHash;
+  }
+
+  /** Guardian: switch the open loan to the step-up share the borrower signed for (or back). */
+  async setStepped(split: Address, stepped: boolean) {
+    const receipt = await this.write(split, stepped ? "stepUp" : "stepDown", [], 60_000n);
     return receipt.transactionHash;
   }
 
