@@ -15,3 +15,10 @@ data/
 .impeccable/questions/
 web/.next/
 web/.env.local
+
+# AI tooling and design notes: kept locally, never pushed
+.claude/
+.impeccable/
+skills-lock.json
+*.md
+!/README.md
