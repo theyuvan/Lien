@@ -1,0 +1,32 @@
+{
+  "name": "@lien/pay-by-name",
+  "version": "0.1.0",
+  "description": "Pay an agent by its ENS name: refuse any x402 payment whose payTo isn't the address the name locks (ENSIP-11 Hedera record and the lien.repay rule)",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "tsx src/cli.ts"
+  },
+  "keywords": [
+    "x402",
+    "ens",
+    "hedera",
+    "agents",
+    "lien"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15",
+    "typescript": "~5.8",
+    "vitest": "4.0.18",
+    "@types/node": "^22.0.0"
+  }
+}
