@@ -22,3 +22,7 @@ frontend/.env.local
 skills-lock.json
 *.md
 !/README.md
+!/docs/HEDERA.md
+!/docs/ENS.md
+!/docs/AGENTS.md
+docs/brand/

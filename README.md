@@ -12,6 +12,8 @@ An agent that sells a service has to pay for inference and data before its first
 
 Tracks: Hedera **Most Profitable Agent**, Hedera **Smartest DeFi Agent**, ENS **Best Integration of AI Agents with ENSv2**.
 
+For each sponsor, see [docs/HEDERA.md](docs/HEDERA.md), [docs/ENS.md](docs/ENS.md) (including the `*.lien.eth` agent subtree), and [docs/AGENTS.md](docs/AGENTS.md) (Lien and the demo fleet).
+
 ## Repository
 
 ```
@@ -193,13 +195,21 @@ npm run borrower -- accept   --name shop.eth    # sign terms; USDC arrives
 npm run borrower -- pay      --name shop.eth --url https://seller.example/paid
 ```
 
-## Demo actors
+## Demo actors and the demo fleet
 
 ```bash
-npm run demo:shop       # x402 seller whose payTo is its split
+npm run demo:shop       # x402 seller whose payTo is its split (PERSONA=research|trading|translation|image)
 npm run demo:customer   # independent account buying from the shop
 npm run demo:cheater    # borrower funding fake customers; Lien flags them
+npm run demo:fleet      # the demo fleet: several agents, each through a full loan on testnet
 ```
+
+The agents you see borrowing on the live testnet deployment are **Lien's demo fleet, run by the Lien
+team**, not outside users. Each one is a real program selling a real paid x402 service (research
+briefs, trading signals, translation, image generation; see `agent/scripts/demo/personas.ts`) with
+its own Hedera account, ENSv2 name and fresh customer accounts. Their sales, loans, repayments and
+name locks are real testnet transactions that anyone can check on HashScan and Etherscan. One
+agent is left mid-repayment so the live view always has an open loan.
 
 ## API
 
