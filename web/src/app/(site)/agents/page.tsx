@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Page } from "@/components/Shell";
 import { useQuery } from "@tanstack/react-query";
 import { api, topicLatest, type Identity, type LienConfig } from "@/lib/api";
 import { ago, ensApp, etherscan } from "@/lib/format";
@@ -48,7 +49,7 @@ function LienName() {
                   <span className="break-words">{k.length > 40 ? `${k.slice(0, 26)}…${k.slice(-12)}` : k}</span>
                   <span className="mt-0.5 block font-sans text-xs text-bone-3">{what}</span>
                 </td>
-                <td className="fig px-3 py-2 align-top text-xs text-amber">{std}</td>
+                <td className="px-3 py-2 align-top text-xs text-ink-2">{std}</td>
                 <td className="fig px-3 py-2 align-top text-xs">
                   {v === null ? <span className="text-red">not set</span> : <span className="line-clamp-3 break-all text-bone">{v}</span>}
                 </td>
@@ -104,7 +105,7 @@ function FleetTable() {
                 </Ext>
               </td>
               <td className="px-3 py-2">
-                <Link href={`/terminal/name/${f.borrower}`} className="underline decoration-rule-strong hover:text-amber">
+                <Link href={`/agents/${f.borrower}`} className="underline decoration-rule-strong hover:text-amber">
                   {f.borrower}
                 </Link>
               </td>
@@ -137,7 +138,7 @@ function FleetEvents() {
         const l = ledgerLine(m);
         return (
           <li key={m.seq} className="grid grid-cols-[6rem_1fr_auto] items-baseline gap-3 py-1.5 text-sm">
-            <span className={`fig text-xs uppercase tracking-wider ${l.tone === "fail" ? "text-red" : "text-bone-2"}`}>{l.verb}</span>
+            <span className={`text-[13px] ${l.tone === "fail" ? "font-semibold text-stop" : "text-ink-2"}`}>{l.verb}</span>
             <span className="min-w-0">{l.body}</span>
             <span className="flex items-center gap-3 text-xs">
               {l.proof}
@@ -167,8 +168,9 @@ function Permissions() {
           ))}
         </div>
         {data?.fleet.agent && (
-          <p className="mt-2 text-xs text-bone-3">
-            key <Hash value={data.fleet.agent} href={etherscan.address(data.fleet.agent)} /> · resolver <Hash value={data.fleet.resolver} href={data.fleet.resolver ? etherscan.address(data.fleet.resolver) : undefined} />
+          <p className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-bone-3">
+            <span>key <Hash value={data.fleet.agent} href={etherscan.address(data.fleet.agent)} /></span>
+            <span>resolver <Hash value={data.fleet.resolver} href={data.fleet.resolver ? etherscan.address(data.fleet.resolver) : undefined} /></span>
           </p>
         )}
       </div>
@@ -196,22 +198,28 @@ function Permissions() {
 
 export default function FleetPage() {
   return (
-    <div className="mosaic">
-      <Panel title="lien.eth · agent records read through the ENSv2 Universal Resolver" span={8}>
-        <LienName />
-      </Panel>
-      <Panel title="Identity" span={4}>
-        <Erc8004 />
-      </Panel>
-      <Panel title="Fleet · <borrower>.lien.eth" span={8} aside={<span>spawned on registration, pruned on default, regrown on repayment</span>}>
-        <FleetTable />
-      </Panel>
-      <Panel title="Fleet events · HCS" span={4}>
-        <FleetEvents />
-      </Panel>
-      <Panel title="Who can edit what (Enhanced Access Control)" span={12}>
-        <Permissions />
-      </Panel>
-    </div>
+    <Page
+      wide
+      title="Agents"
+      intro="Every agent that has registered with Lien gets a credit name under lien.eth, with its tier and loan status in ENS records anyone can read. Look one up, or check what Lien itself publishes."
+    >
+      <div className="mosaic">
+        <Panel title="Agents and their credit names" span={12} aside={<span>added on registration, removed on default, restored on repayment</span>}>
+          <FleetTable />
+        </Panel>
+        <Panel title="lien.eth: Lien's own records, read through the ENS Universal Resolver" span={8}>
+          <LienName />
+        </Panel>
+        <Panel title="Lien's on-chain identity" span={4}>
+          <Erc8004 />
+        </Panel>
+        <Panel title="Who can edit what while a name is locked" span={8}>
+          <Permissions />
+        </Panel>
+        <Panel title="Recent name changes" span={4}>
+          <FleetEvents />
+        </Panel>
+      </div>
+    </Page>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Page } from "@/components/Shell";
 import { useQuery } from "@tanstack/react-query";
 import { api, type Books } from "@/lib/api";
 import { usd } from "@/lib/format";
@@ -53,7 +54,7 @@ function ProfitAndLoss() {
       <Section title="Costs" items={cost} total={data.costUsd} />
       <div className="flex items-baseline justify-between border-t border-rule-strong pt-2">
         <span className="label">profit (loss)</span>
-        <span className={`fig text-xl ${data.profitUsd < 0 ? "text-red" : "text-amber"}`}>{usd(data.profitUsd)}</span>
+        <span className={`fig text-xl ${data.profitUsd < 0 ? "text-red" : "text-ink"}`}>{usd(data.profitUsd)}</span>
       </div>
       <p className="text-xs leading-relaxed text-bone-3">
         Every line above is a message on the ledger topic. Most cost so far is one-time Hedera fees from deploying contracts and creating test accounts; each loan itself earns more than its memo costs.
@@ -64,16 +65,18 @@ function ProfitAndLoss() {
 
 export default function BooksPage() {
   return (
-    <div className="mosaic">
-      <Panel title="Profit and loss" span={4}>
-        <ProfitAndLoss />
-      </Panel>
-      <Panel title="Ledger · loans, repayments, revenue, costs" span={8} aside={<TopicLink topic={LEDGER_TOPIC} />}>
-        <LedgerFeed limit={60} />
-      </Panel>
-      <Panel title="Decision log · every credit decision with its reasons" span={12} aside={<TopicLink topic={DECISIONS_TOPIC} />}>
-        <DecisionFeed limit={40} />
-      </Panel>
-    </div>
+    <Page wide title="Public books" intro="Lien's profit and loss, every money movement and every credit decision, rebuilt from its two Hedera topics. Nothing here is typed in by hand.">
+      <div className="mosaic">
+        <Panel title="Profit and loss" span={4}>
+          <ProfitAndLoss />
+        </Panel>
+        <Panel title="Ledger: loans, repayments, revenue, costs" span={8} aside={<TopicLink topic={LEDGER_TOPIC} />}>
+          <LedgerFeed limit={60} />
+        </Panel>
+        <Panel title="Decision log: every credit decision with its reasons" span={12} aside={<TopicLink topic={DECISIONS_TOPIC} />}>
+          <DecisionFeed limit={40} />
+        </Panel>
+      </div>
+    </Page>
   );
 }

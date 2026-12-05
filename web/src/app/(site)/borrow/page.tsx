@@ -9,7 +9,9 @@ import { useConnect, useConnection, useConnectors, useDisconnect, usePublicClien
 import { api, hederaAccountOf, MIRROR, post, type Borrower, type LienConfig, type NameView, type Status } from "@/lib/api";
 import { etherscan, hashscan, prettyReason, short } from "@/lib/format";
 import { RepayBar } from "@/components/Loans";
-import { Button, Ext, Failed, Hash, Mark } from "@/components/ui";
+import { Button, Ext, Failed, Hash, Mark, Rows } from "@/components/ui";
+import { Page } from "@/components/Shell";
+import Link from "next/link";
 import { Check } from "@/components/icons";
 
 // ---------------------------------------------------------------------------------------------
@@ -61,14 +63,24 @@ function revive(t: Offer["termsTypedData"]) {
 // ---------------------------------------------------------------------------------------------
 function Step({ n, title, state, done, children }: { n: number; title: string; state: "done" | "active" | "waiting"; done?: ReactNode; children?: ReactNode }) {
   return (
-    <li className={`grid grid-cols-[2.5rem_1fr] border-b border-rule last:border-b-0 ${state === "active" ? "bg-panel-2" : ""}`}>
-      <div className={`fig flex justify-center pt-3.5 text-xs ${state === "active" ? "text-amber" : state === "done" ? "text-bone-2" : "text-bone-3"}`}>
-        {state === "done" ? <Check /> : String(n).padStart(2, "0")}
+    <li className="grid grid-cols-[40px_1fr] gap-4">
+      <div className="flex flex-col items-center" aria-hidden>
+        <span
+          className={`mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] border-[3px] text-[12px] font-bold ${
+            state === "done" ? "border-lit bg-lit text-ground" : state === "active" ? "border-lit text-lit" : "border-track text-ink-3"
+          }`}
+        >
+          {state === "done" ? <Check /> : n}
+        </span>
+        <span className={`w-[5px] flex-1 ${state === "done" ? "bg-lit" : "bg-track"}`} />
       </div>
-      <div className="min-w-0 py-3 pr-4">
-        <h3 className={`text-sm font-medium ${state === "waiting" ? "text-bone-3" : state === "active" ? "text-amber" : "text-bone"}`}>{title}</h3>
-        {state === "done" && done && <div className="mt-1 text-sm text-bone-2">{done}</div>}
-        {state === "active" && <div className="mt-2 space-y-3 text-sm text-bone-2">{children}</div>}
+      <div className={`min-w-0 pb-8 ${state === "active" ? "" : ""}`}>
+        <h2 className={`pt-1 text-[18px] font-bold leading-snug ${state === "waiting" ? "text-ink-3" : "text-ink"}`}>
+          {title}
+          <span className="sr-only">{state === "done" ? " (done)" : state === "active" ? " (current step)" : " (not yet)"}</span>
+        </h2>
+        {state === "done" && done && <div className="mt-1 text-[15px] text-ink-2">{done}</div>}
+        {state === "active" && <div className="mt-3 space-y-4 rounded-[2px] border border-rule bg-panel p-5 text-[15px] text-ink-2">{children}</div>}
       </div>
     </li>
   );
@@ -77,7 +89,10 @@ function Step({ n, title, state, done, children }: { n: number; title: string; s
 function ErrorLine({ error }: { error: unknown }) {
   if (!error) return null;
   const msg = (error as { shortMessage?: string; message?: string }).shortMessage ?? (error as Error).message;
-  return <p className="text-red">{msg.split("\n")[0]}</p>;
+  const first = msg.split("\n")[0];
+  if (/failed to connect to metamask/i.test(first)) return <p className="text-stop">MetaMask didn&rsquo;t answer. Open MetaMask, unlock it, then press Connect again.</p>;
+  if (/user rejected|denied/i.test(first)) return <p className="text-stop">You declined in the wallet. Nothing was sent; press the button again when ready.</p>;
+  return <p className="text-stop">{first}</p>;
 }
 
 export default function BorrowPage() {
@@ -245,22 +260,19 @@ export default function BorrowPage() {
   const injected = connectors.find((c) => c.type === "injected") ?? connectors[0];
 
   return (
-    <div className="mosaic">
-      <section className="col-span-12 p-4">
-        <h1 className="font-display text-2xl font-bold tracking-tight [font-stretch:112%]">Borrow for your agent</h1>
-        <p className="mt-1 max-w-[72ch] text-sm text-bone-2">
-          One wallet key controls your agent&rsquo;s Hedera account and its ENS name on Sepolia. Ten steps, each checked on-chain; you can close this tab and come back. Agents do the same over MCP from <a className="text-amber underline" href="/terminal/connect">Connect agent</a>.
-        </p>
-      </section>
-
-      <section className="col-span-12 xl:col-span-8" aria-label="Borrowing steps">
+    <Page
+      title="Borrow for your agent"
+      intro={<>One wallet key controls your agent&rsquo;s Hedera account and its ENS name on Sepolia. Ten steps, each checked on-chain; you can close this tab and come back. Prefer to let the agent do it? <Link className="font-semibold text-ink underline decoration-rule-strong hover:decoration-ink" href="/borrow/agent">Connect it over MCP</Link>.</>}
+    >
+      <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <section aria-label="Borrowing steps">
         <ol>
-          <Step n={1} title="Connect the wallet that holds your agent's key" state={steps[0]} done={<>connected <Hash value={address} href={address ? etherscan.address(address) : undefined} /> <button className="ml-2 text-xs underline hover:text-amber" onClick={() => disconnect()}>disconnect</button></>}>
+          <Step n={1} title="Connect the wallet that holds your agent's key" state={steps[0]} done={<>connected <Hash value={address} href={address ? etherscan.address(address) : undefined} /> <button className="ml-2 text-sm underline decoration-rule-strong hover:text-ink" onClick={() => disconnect()}>Disconnect</button></>}>
             <p>Use a browser wallet (MetaMask or similar). The same address is your agent on both chains.</p>
             <Button busy={walletStatus === "connecting" || connect.isPending} disabled={!injected} onClick={() => injected && connect.mutate({ connector: injected })}>
               Connect wallet
             </Button>
-            {!injected && <p className="text-red">No browser wallet found. Install MetaMask, then reload.</p>}
+            {!injected && <p className="text-stop">No browser wallet found. Install MetaMask, then reload.</p>}
             <ErrorLine error={connect.error} />
           </Step>
 
@@ -273,21 +285,21 @@ export default function BorrowPage() {
               }}
             >
               <label className="block">
-                <span className="label">name on sepolia</span>
-                <input value={nameInput} onChange={(e) => setNameInput(e.target.value)} placeholder="youragent.eth" spellCheck={false} className="fig mt-1 block h-9 w-64 border border-rule-strong bg-ground px-3 text-bone outline-none focus:border-amber" />
+                <span className="label">Name on Sepolia</span>
+                <input value={nameInput} onChange={(e) => setNameInput(e.target.value)} placeholder="youragent.eth" spellCheck={false} className="fig mt-1 block h-10 w-64 rounded-[2px] border border-rule-strong bg-ground px-3 text-ink outline-none focus:border-ink-2" />
               </label>
               <Button type="submit" kind="secondary" disabled={!/^[a-z0-9-]+\.eth$/.test(nameInput.trim().toLowerCase())}>
                 Check name
               </Button>
             </form>
             {name && nameView.data && !owned && (
-              <p className="text-red">
+              <p className="text-stop">
                 {nameView.data.owner ? <>{name} is owned by {short(nameView.data.owner)}, not by the connected wallet.</> : <>{name} is not registered on Sepolia ENSv2. Register it at <Ext href={`https://sepolia.app.ens.domains/${name}`}>sepolia.app.ens.domains</Ext> first.</>}
               </p>
             )}
           </Step>
 
-          <Step n={3} title="Have a Hedera account at the same address" state={steps[2]} done={hedera.data && <>account <Ext href={hashscan.account(hedera.data.account)}><span className="fig">{hedera.data.account}</span></Ext> · <span className="fig">{hedera.data.hbar.toFixed(2)}</span> HBAR · <span className="fig">{hedera.data.usdc.toFixed(2)}</span> USDC</>}>
+          <Step n={3} title="Have a Hedera account at the same address" state={steps[2]} done={hedera.data && <>account <Ext href={hashscan.account(hedera.data.account)}><span className="fig">{hedera.data.account}</span></Ext>, <span className="fig">{hedera.data.hbar.toFixed(2)}</span> HBAR, <span className="fig">{hedera.data.usdc.toFixed(2)}</span> USDC</>}>
             <p>
               Hedera creates an account the first time HBAR arrives at your address. Send a little testnet HBAR to <Hash value={address} /> (for example from the <Ext href="https://portal.hedera.com/faucet">Hedera faucet</Ext>). This step completes by itself when the mirror node sees it.
             </p>
@@ -330,7 +342,7 @@ export default function BorrowPage() {
             </Button>
             <ErrorLine error={apply.error} />
             {applyResult && applyResult.verdict !== "approve" && (
-              <div className="border border-red/40 p-3">
+              <div className="rounded-[2px] border border-stop/50 p-3">
                 <p className="mb-1 flex items-center gap-2">
                   <Mark state={applyResult.verdict === "decline" ? "declined" : "pending-owner"} />
                   {applyResult.verdict === "pending-owner" ? "Above the auto-approval limit: the owner reviews it." : "Not this time."}
@@ -375,41 +387,34 @@ export default function BorrowPage() {
         </ol>
       </section>
 
-      <aside className="col-span-12 space-y-4 p-4 xl:col-span-4" aria-label="Your agent">
-        <h2 className="label">your agent</h2>
-        {cfg.error ? (
-          <Failed error={cfg.error} what="Lien's configuration" />
-        ) : (
-          <dl className="space-y-2 text-sm">
-            <div>
-              <dt className="label">wallet</dt>
-              <dd>{address ? <Hash value={address} /> : "not connected"}</dd>
-            </div>
-            <div>
-              <dt className="label">network</dt>
-              <dd className="fig">{chainId === sepolia.id ? "Sepolia" : chainId === hederaTestnet.id ? "Hedera testnet" : chainId ? `chain ${chainId}` : "—"}</dd>
-            </div>
-            <div>
-              <dt className="label">name</dt>
-              <dd className="fig">{name || "—"}</dd>
-            </div>
-            <div>
-              <dt className="label">loan</dt>
-              <dd>{status.data ? <><Mark state={status.data.overdue ? "overdue" : status.data.status} /> <span className="fig ml-1">{status.data.debtLeftUsdc}</span> USDC left</> : "—"}</dd>
-            </div>
-          </dl>
-        )}
-        <p className="border-t border-rule pt-3 text-xs leading-relaxed text-bone-3">
-          Testnet only. Lien never asks for your key: every change is a transaction or signature you approve in your wallet, and every one is listed on Sepolia Etherscan or HashScan.
+      <aside className="lg:sticky lg:top-24 lg:self-start" aria-labelledby="agent-title">
+        <div className="rounded-[2px] border border-rule bg-panel p-5">
+          <h2 id="agent-title" className="mb-3 text-[17px] font-bold">
+            Your agent
+          </h2>
+          {cfg.error ? (
+            <Failed error={cfg.error} what="Lien's configuration" />
+          ) : (
+            <Rows
+              rows={[
+                ["Wallet", address ? <Hash key="w" value={address} /> : "Not connected"],
+                ["Network", <span key="n">{chainId === sepolia.id ? "Sepolia" : chainId === hederaTestnet.id ? "Hedera testnet" : chainId ? <>Chain <span className="fig">{chainId}</span><span className="block text-xs text-ink-3">Each step asks your wallet to switch: Sepolia for ENS, Hedera testnet for signing.</span></> : "—"}</span>],
+                ["Name", <span key="m" className="fig">{name || "—"}</span>],
+                ["Loan", status.data ? <span key="l" className="flex flex-wrap items-center gap-2"><Mark state={status.data.overdue ? "overdue" : status.data.status} /><span><span className="fig">{status.data.debtLeftUsdc}</span> USDC left</span></span> : "—"],
+              ]}
+            />
+          )}
+          {me && (
+            <Link className="mt-4 inline-block text-[15px] font-semibold text-ink underline decoration-rule-strong hover:decoration-ink" href={`/agents/${name}`}>
+              Open {name}
+            </Link>
+          )}
+        </div>
+        <p className="mt-4 text-sm leading-relaxed text-ink-3">
+          Testnet only. Lien never asks for your key: every change is a transaction or signature you approve in your wallet, and each one is on Sepolia Etherscan or HashScan.
         </p>
-        {me && (
-          <p className="text-xs">
-            <a className="text-amber underline" href={`/terminal/name/${name}`}>
-              Open {name} in the terminal
-            </a>
-          </p>
-        )}
       </aside>
-    </div>
+      </div>
+    </Page>
   );
 }

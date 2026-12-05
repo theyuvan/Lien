@@ -1,5 +1,6 @@
 "use client";
 
+import { Page } from "@/components/Shell";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, post, type Stats } from "@/lib/api";
@@ -54,6 +55,7 @@ export default function OwnerPage() {
 
   if (!token || unauthorized)
     return (
+      <Page title="Operator" intro="Lien runs itself. The operator reviews loans above the auto-approval limit and can pause new lending; nothing else.">
       <div className="mosaic">
         <Panel title="Owner console" span={12}>
           <form
@@ -88,10 +90,12 @@ export default function OwnerPage() {
           </form>
         </Panel>
       </div>
+      </Page>
     );
 
   const frozen = stats.data?.frozen ?? false;
   return (
+    <Page wide title="Operator" intro="Lien runs itself. The operator reviews loans above the auto-approval limit and can pause new lending; nothing else.">
     <div className="mosaic">
       <Panel title="Lending switch" span={4}>
         <div className="space-y-3 text-sm">
@@ -137,7 +141,7 @@ export default function OwnerPage() {
                   </p>
                   {a.terms && (
                     <p className="fig mt-0.5 text-bone-2">
-                      {usdc(a.terms.principal)} USDC · fee {pct(a.terms.rateBps)} · {pct(a.terms.shareBps)} of each payment · {a.terms.termDays}d
+                      {usdc(a.terms.principal)} USDC, fee {pct(a.terms.rateBps)}, {pct(a.terms.shareBps)} of each payment, {a.terms.termDays}d
                     </p>
                   )}
                   <ul className="mt-1 text-xs text-bone-3">
@@ -161,5 +165,6 @@ export default function OwnerPage() {
         {act.error && <p className="mt-2 text-sm text-red">{(act.error as Error).message}</p>}
       </Panel>
     </div>
+    </Page>
   );
 }
