@@ -1,6 +1,6 @@
 /**
  * Points loan.lien.eth and pool.lien.eth at LienLiveResolver (deploy it first with
- * contracts/scripts/deploy-live-resolver.ts). Children such as shop.loan.lien.eth need no
+ * contract/scripts/deploy-live-resolver.ts). Children such as shop.loan.lien.eth need no
  * registration: ENSIP-10 wildcard resolution sends them to loan.lien.eth's resolver.
  * Uses the fleet hot key, which holds the REGISTRAR role on lien.eth's subregistry.
  *
@@ -18,10 +18,10 @@ import { EnsRecords } from "../src/ens/records.js";
 import { labelhash } from "../src/util/ids.js";
 
 const c = config();
-const dep = JSON.parse(fs.readFileSync(path.join(ROOT, "deployments", "sepolia.json"), "utf8"));
+const dep = JSON.parse(fs.readFileSync(path.join(ROOT, "contract", "deployments", "sepolia.json"), "utf8"));
 const resolver = dep.liveResolver as Hex | undefined;
 const id = identity();
-if (!resolver) throw new Error("deploy LienLiveResolver first (contracts/scripts/deploy-live-resolver.ts)");
+if (!resolver) throw new Error("deploy LienLiveResolver first (contract/scripts/deploy-live-resolver.ts)");
 if (!id?.subregistry || !c.ENS_AGENT_PRIVATE_KEY) throw new Error("run npm run setup:fleet first (needs the subregistry and the fleet key)");
 
 const { chain, public: pub, account: owner } = sepoliaClients();

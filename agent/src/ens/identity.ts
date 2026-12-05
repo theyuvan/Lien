@@ -5,7 +5,7 @@ import { ROOT } from "../config.js";
 
 /**
  * Lien's ENS identity (lien.eth) and its fleet subtree, written by scripts/setup-identity.ts and
- * scripts/setup-fleet.ts into deployments/sepolia-identity.json.
+ * scripts/setup-fleet.ts into contract/deployments/sepolia-identity.json.
  */
 export interface IdentityDeployment {
   name: string;
@@ -16,12 +16,12 @@ export interface IdentityDeployment {
 }
 
 export function identity(): IdentityDeployment | null {
-  const file = path.join(ROOT, "deployments", "sepolia-identity.json");
+  const file = path.join(ROOT, "contract", "deployments", "sepolia-identity.json");
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
 }
 
 export function saveIdentity(d: IdentityDeployment) {
-  const dir = path.join(ROOT, "deployments");
+  const dir = path.join(ROOT, "contract", "deployments");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "sepolia-identity.json"), JSON.stringify(d, null, 2) + "\n");
 }

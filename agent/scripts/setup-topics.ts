@@ -1,6 +1,6 @@
 /**
  * Creates Lien's two public HCS topics (ledger and decisions) and saves them to
- * deployments/hcs.json, which the agent reads automatically. Only Lien's key can submit.
+ * contract/deployments/hcs.json, which the agent reads automatically. Only Lien's key can submit.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -8,7 +8,7 @@ import { ROOT, config } from "../src/config.js";
 import { hcs } from "../src/hedera/hcs.js";
 import { hashscanTopic } from "../src/hedera/mirror.js";
 
-const file = path.join(ROOT, "deployments", "hcs.json");
+const file = path.join(ROOT, "contract", "deployments", "hcs.json");
 if (fs.existsSync(file)) {
   console.log(`topics already exist in ${file}:`, fs.readFileSync(file, "utf8"));
   process.exit(0);

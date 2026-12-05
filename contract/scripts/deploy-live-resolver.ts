@@ -20,7 +20,7 @@ async function main() {
   const address = await r.getAddress();
   console.log(`LienLiveResolver: ${address}  gateway ${url}  signer ${deployer.address}`);
 
-  const file = path.join(__dirname, "..", "..", "deployments", `${network.name}.json`);
+  const file = path.join(__dirname, "..", "deployments", `${network.name}.json`);
   const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
   fs.writeFileSync(file, JSON.stringify({ ...prev, liveResolver: address, liveGateway: url }, null, 2) + "\n");
   console.log(`wrote ${file}`);

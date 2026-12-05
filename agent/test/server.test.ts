@@ -9,6 +9,7 @@ process.env.OWNER_TOKEN = "test-owner-token-123456";
 process.env.DB_PATH = ":memory:";
 process.env.HCS_LEDGER_TOPIC = "";
 process.env.HCS_DECISIONS_TOPIC = "";
+process.env.POOL_ADDRESS = ""; // the pool is deployed on testnet; unit tests run without it
 
 let server: Server;
 let base = "";

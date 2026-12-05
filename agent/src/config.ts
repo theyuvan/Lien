@@ -9,7 +9,7 @@ export const ROOT = path.resolve(here, "..", "..");
 dotenv.config({ path: path.join(ROOT, ".env"), quiet: true });
 
 function readDeployment(name: string): Record<string, string> {
-  const file = path.join(ROOT, "deployments", `${name}.json`);
+  const file = path.join(ROOT, "contract", "deployments", `${name}.json`);
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
 }
 

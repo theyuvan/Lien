@@ -25,7 +25,7 @@ export class VaultService {
 
   private get address(): Address {
     const v = config().LIEN_VAULT;
-    if (!v) throw new Error("LIEN_VAULT not set: deploy contracts first (npm run deploy:sepolia in contracts/)");
+    if (!v) throw new Error("LIEN_VAULT not set: deploy contracts first (npm run deploy:sepolia in contract/)");
     return v as Address;
   }
 

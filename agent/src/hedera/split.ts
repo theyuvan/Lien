@@ -113,7 +113,7 @@ export class SplitService {
 
   private factory(): Address {
     const f = config().SPLIT_FACTORY;
-    if (!f) throw new Error("SPLIT_FACTORY not set: deploy contracts first (npm run deploy:hedera in contracts/)");
+    if (!f) throw new Error("SPLIT_FACTORY not set: deploy contracts first (npm run deploy:hedera in contract/)");
     return f as Address;
   }
 

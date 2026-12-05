@@ -23,7 +23,7 @@ async function main() {
   const address = await factory.getAddress();
   console.log(`LienSplitFactory: ${address}`);
 
-  const out = path.join(__dirname, "..", "..", "deployments");
+  const out = path.join(__dirname, "..", "deployments");
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${network.name}.json`);
   const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};

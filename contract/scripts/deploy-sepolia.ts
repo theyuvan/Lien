@@ -47,7 +47,7 @@ async function main() {
   }
   console.log(`lien.repay record agent: ${recordAgent}`);
 
-  const out = path.join(__dirname, "..", "..", "deployments");
+  const out = path.join(__dirname, "..", "deployments");
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${network.name}.json`);
   fs.writeFileSync(

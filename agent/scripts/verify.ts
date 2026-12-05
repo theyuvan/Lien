@@ -11,7 +11,7 @@
  *
  * Needs no keys and no Lien server: only public mirror-node and RPC reads.
  *
- *   npm run verify                         # topics from deployments/hcs.json
+ *   npm run verify                         # topics from contract/deployments/hcs.json
  *   npm run verify -- --ledger 0.0.X --decisions 0.0.Y [--mirror URL] [--json]
  */
 import * as fs from "node:fs";
@@ -29,7 +29,7 @@ const opt = (k: string) => {
   return i >= 0 ? args[i + 1] : undefined;
 };
 const dep = (name: string): Record<string, string> => {
-  const f = path.join(ROOT, "deployments", `${name}.json`);
+  const f = path.join(ROOT, "contract", "deployments", `${name}.json`);
   return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {};
 };
 
@@ -39,7 +39,7 @@ const mirrorUrl = opt("mirror") ?? process.env.MIRROR_NODE_URL ?? "https://testn
 const vault = (opt("vault") ?? dep("sepolia").vault) as Address | undefined;
 const asJson = args.includes("--json");
 if (!ledgerTopic) {
-  console.error("no ledger topic: pass --ledger 0.0.X or keep deployments/hcs.json");
+  console.error("no ledger topic: pass --ledger 0.0.X or keep contract/deployments/hcs.json");
   process.exit(2);
 }
 

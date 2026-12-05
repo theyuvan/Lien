@@ -33,7 +33,7 @@ const r = await writeRecords(id.resolver, c.LIEN_ENS_NAME, {
 });
 console.log(`lien.eth endpoints -> ${url} (tx ${r?.hash})`);
 
-const erc = path.join(ROOT, "deployments", "erc8004.json");
+const erc = path.join(ROOT, "contract", "deployments", "erc8004.json");
 if (fs.existsSync(erc)) {
   const d = JSON.parse(fs.readFileSync(erc, "utf8"));
   const agentURI = `${url}/.well-known/erc8004.json`;

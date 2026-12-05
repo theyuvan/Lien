@@ -4,7 +4,7 @@ import { hederaEvm } from "./client.js";
 import { log } from "../log.js";
 
 /**
- * Lien Pool (contracts/LienPool.sol on Hedera EVM): other agents' USDC (senior layer) on top of
+ * Lien Pool (contract/contracts/LienPool.sol on Hedera EVM): other agents' USDC (senior layer) on top of
  * Lien's own first-loss capital (junior layer). Lien draws from it to fund a loan and returns
  * principal + interest as the split repays; Lien keeps its fee, the layers share the rest.
  * Disabled (null) until POOL_ADDRESS is set, so the agent still lends from its own account.

@@ -94,7 +94,7 @@ const registryAbi = parseAbi([
   "function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes data)",
 ]);
 const ethRegistry = () => {
-  const dep = path.join(ROOT, "deployments", "sepolia.json");
+  const dep = path.join(ROOT, "contract", "deployments", "sepolia.json");
   const r = process.env.ENS_ETH_REGISTRY ?? (fs.existsSync(dep) ? JSON.parse(fs.readFileSync(dep, "utf8")).ethRegistry : undefined);
   if (!r) throw new Error("set ENS_ETH_REGISTRY");
   return r as Address;

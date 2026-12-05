@@ -1,6 +1,6 @@
 /**
  * Registers Lien in the ERC-8004 Identity Registry on Sepolia and saves the agentId to
- * deployments/erc8004.json. Run setup-identity afterwards so lien.eth carries the ENSIP-25 link.
+ * contract/deployments/erc8004.json. Run setup-identity afterwards so lien.eth carries the ENSIP-25 link.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -8,7 +8,7 @@ import { parseAbi, parseEventLogs, type Address } from "viem";
 import { ROOT, config } from "../src/config.js";
 import { sepoliaClients } from "../src/ens/client.js";
 
-const file = path.join(ROOT, "deployments", "erc8004.json");
+const file = path.join(ROOT, "contract", "deployments", "erc8004.json");
 if (fs.existsSync(file)) {
   console.log("already registered:", fs.readFileSync(file, "utf8"));
   process.exit(0);
