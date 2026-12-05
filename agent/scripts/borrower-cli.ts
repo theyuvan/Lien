@@ -15,6 +15,7 @@
  *   sweep     --name x.eth           call distribute() on your split yourself (Lien only pays for it
  *                                    while a loan is open; with no loan, 100% goes to you)
  *   pay       --name x.eth --url U   Lien Pay: Lien pays an x402 seller for you
+ *             [--seller s.eth]       ...refusing unless the seller's payTo is where s.eth commits
  *   profile   --key K --value V      write one text record directly on your name's current resolver
  *                                    (while locked, only the records the vault delegated to you work)
  */
@@ -177,7 +178,13 @@ switch (cmd) {
     const hedera = createWalletClient({ chain: hederaTestnet, transport: http(process.env.HEDERA_RPC_URL ?? "https://testnet.hashio.io/api"), account });
     const hpub = createPublicClient({ chain: hederaTestnet, transport: http(process.env.HEDERA_RPC_URL ?? "https://testnet.hashio.io/api") });
     const abi = parseAbi(["function distribute() returns (uint256 toLender, uint256 toBorrower)"]);
-    const gas = (await hpub.estimateContractGas({ account, address: s.split.evm, abi, functionName: "distribute" }).catch(() => 100_000n)) * 125n / 100n;
+    // The relay's estimate leaves out auto-associating a new recipient with USDC (~800k gas), so a
+    // borrower that holds no USDC yet needs a high limit; otherwise estimate + 25%.
+    const mirror = process.env.MIRROR_NODE_URL ?? "https://testnet.mirrornode.hedera.com";
+    const usdcId = process.env.USDC_TOKEN_ID ?? "0.0.429274";
+    const held = await fetch(`${mirror}/api/v1/accounts/${account.address}/tokens?token.id=${usdcId}`).then((r) => r.json()).then((b: { tokens?: unknown[] }) => (b.tokens?.length ?? 0) > 0).catch(() => false);
+    const est = (await hpub.estimateContractGas({ account, address: s.split.evm, abi, functionName: "distribute" }).catch(() => 100_000n)) * 125n / 100n;
+    const gas = held ? est : est > 1_050_000n ? est : 1_050_000n;
     const hash = await hedera.writeContract({ address: s.split.evm, abi, functionName: "distribute", gas });
     const r = await hpub.waitForTransactionReceipt({ hash });
     console.log(`swept split ${s.split.contractId} (tx ${hash}, ${r.status})`);
@@ -208,7 +215,7 @@ switch (cmd) {
   case "pay": {
     const url = opt("url");
     if (!url) throw new Error("--url required");
-    const q = await call("POST", "/pay/quote", { ensName: name, url, method: opt("method") ?? "GET" });
+    const q = await call("POST", "/pay/quote", { ensName: name, url, method: opt("method") ?? "GET", sellerName: opt("seller") });
     console.log(`seller ${q.seller} asks ${q.priceUsdc} USDC + Lien fee ${q.feeUsdc}; adding ${q.addsToDebtUsdc} to the loan`);
     const drawSignature = await account.signTypedData(revive(q.drawTypedData));
     const r = await call("POST", `/pay/${q.quoteId}`, { drawSignature });

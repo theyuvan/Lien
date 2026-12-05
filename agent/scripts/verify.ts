@@ -177,9 +177,9 @@ for (const m of ledger) {
 }
 
 // 2. Income booked vs income collected.
-const interestBooked = (revenue.get("interest") ?? 0n) + (revenue.get("lien-pay-fee") ?? 0n);
+const interestBooked = ["interest", "lien-pay-fee", "setup-fee", "pool-fee", "junior-yield"].reduce((s, k) => s + (revenue.get(k) ?? 0n), 0n);
 const incomeCollected = [...loans.values()].reduce((s, l) => s + l.interest, 0n);
-check(interestBooked <= incomeCollected, `interest + Lien Pay fees booked (${usd(interestBooked)}) ≤ income part of repayments (${usd(incomeCollected)})`);
+check(interestBooked <= incomeCollected, `Lien's income booked (interest, fees, junior yield) (${usd(interestBooked)}) ≤ income part of repayments (${usd(incomeCollected)})`);
 
 // 3. Each loan: repaid within debt; closed loans fully repaid and their names released.
 for (const [id, l] of loans) {

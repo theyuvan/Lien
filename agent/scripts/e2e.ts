@@ -161,7 +161,7 @@ kv("Lien account", `${hashscanAcct(c.LIEN_ACCOUNT_ID)}  USDC ${await usdcOf(c.LI
 
 // 2 -------------------------------------------------------------------------------------------
 step("Fresh cast: shop agent, 3 customers, cheater (Hedera accounts + ENSv2 names)", ["Hedera accounts (ECDSA alias)", "HTS USDC", "ENSv2 ETHRegistrar commit/register"]);
-const setupOut = cli("scripts/demo/setup.ts", [], { CUSTOMER_USDC: "1.5", CHEATER_USDC: "1.2", CUSTOMERS: "3" }, false);
+const setupOut = cli("scripts/demo/setup.ts", [], { CUSTOMER_USDC: process.env.E2E_CUSTOMER_USDC ?? "1.5", CHEATER_USDC: process.env.E2E_CHEATER_USDC ?? "1.2", CUSTOMERS: "3" }, false);
 for (const l of setupOut.split("\n").filter((l) => /^(shop|customer|cheater)|register .*: 0x/.test(l))) {
   const m = l.match(/(register [^:]+): (0x[0-9a-f]{64})/);
   line(m ? `${m[1]}  ${etherscan(m[2])}` : l.trim());
