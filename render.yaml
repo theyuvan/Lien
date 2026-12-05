@@ -1,5 +1,5 @@
 # Render blueprint: New + > Blueprint, pick this repo. Secrets marked sync: false are entered in
-# the dashboard (copy them from your local .env). Non-secret settings come from deployments/*.json.
+# the dashboard (copy them from your local .env). Non-secret settings come from contract/deployments/*.json.
 services:
   - type: web
     name: lien

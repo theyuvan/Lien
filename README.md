@@ -15,13 +15,6 @@ Tracks: Hedera **Most Profitable Agent**, Hedera **Smartest DeFi Agent**, ENS **
 ## Repository
 
 ```
-contracts/            Solidity (Hardhat)
-  LienSplit.sol         borrower's payment address on Hedera; splits USDC between Lien and borrower
-  LienSplitFactory.sol  one split per borrower, deployed by Lien
-  LienVault.sol         holds the borrower's ENSv2 name on Sepolia while a loan is open
-  LienPool.sol          two-layer USDC pool on Hedera: Lien's first-loss junior capital + lender agents' senior deposits
-  LienLiveResolver.sol  CCIP-Read resolver for loan.lien.eth and pool.lien.eth (live from Hedera)
-packages/pay-by-name/ npm package: refuse an x402 payment whose payTo isn't where the seller's ENS name commits
 agent/                the Lien agent (TypeScript, Node 22)
   src/underwriting/     self-funding detection, revenue stats, terms, score, LLM credit memo
   src/hedera/           mirror node, HCS ledger, split client, Hedera Agent Kit with policies
@@ -30,7 +23,16 @@ agent/                the Lien agent (TypeScript, Node 22)
   src/keeper.ts         collection, guardian and pool settlement loop
   src/server/ccip.ts    CCIP-Read gateway for <borrower>.loan.lien.eth and pool.lien.eth
   scripts/              setup scripts, borrower CLI, demo actors (shop, customer, cheater), lien-verify
-deployments/          addresses written by the deploy/setup scripts
+  packages/pay-by-name/ npm package: refuse an x402 payment whose payTo isn't where the seller's ENS name commits
+contract/             Solidity (Hardhat)
+  contracts/LienSplit.sol         borrower's payment address on Hedera; splits USDC between Lien and borrower
+  contracts/LienSplitFactory.sol  one split per borrower, deployed by Lien
+  contracts/LienVault.sol         holds the borrower's ENSv2 name on Sepolia while a loan is open
+  contracts/LienPool.sol          two-layer USDC pool on Hedera: Lien's first-loss junior capital + lender agents' senior deposits
+  contracts/LienLiveResolver.sol  CCIP-Read resolver for loan.lien.eth and pool.lien.eth (live from Hedera)
+  deployments/          addresses written by the deploy/setup scripts
+frontend/             the web app (Next.js): landing, borrow, lend, live view, agents, books
+docs/                 a recorded end-to-end testnet run
 ```
 
 ## How it works
@@ -134,30 +136,35 @@ Prerequisites: Node 22, a Hedera testnet **ECDSA** account with HBAR and testnet
 
 ```bash
 cp .env.example .env            # fill in keys
-cd contracts && npm install
+cd contract && npm install
 npm test                        # unit tests (mocks)
 npm run test:fork               # vault against live ENSv2 on a Sepolia fork
-npm run deploy:hedera           # LienSplitFactory  -> deployments/hederaTestnet.json
-npm run deploy:sepolia          # LienVault         -> deployments/sepolia.json
-JUNIOR_USDC=20 npm run deploy:pool   # optional: LienPool + junior capital -> deployments/hederaTestnet.json
-PUBLIC_URL=https://<agent> npm run deploy:live  # optional: LienLiveResolver -> deployments/sepolia.json
+npm run deploy:hedera           # LienSplitFactory  -> contract/deployments/hederaTestnet.json
+npm run deploy:sepolia          # LienVault         -> contract/deployments/sepolia.json
+JUNIOR_USDC=20 npm run deploy:pool   # optional: LienPool + junior capital -> contract/deployments/hederaTestnet.json
+PUBLIC_URL=https://<agent> npm run deploy:live  # optional: LienLiveResolver -> contract/deployments/sepolia.json
 
 cd ../agent && npm install
 npm test
-npm run setup:topics            # HCS ledger + decisions topics -> deployments/hcs.json
-npm run setup:erc8004           # ERC-8004 agent id            -> deployments/erc8004.json
+npm run setup:topics            # HCS ledger + decisions topics -> contract/deployments/hcs.json
+npm run setup:erc8004           # ERC-8004 agent id            -> contract/deployments/erc8004.json
 npm run setup:identity          # lien.eth resolver, records, subregistry
 npm run setup:fleet             # <borrower>.lien.eth fleet: hot key, fleet resolver, per-record roles
 npm run setup:live              # optional: loan.lien.eth and pool.lien.eth -> LienLiveResolver
 npm run verify                  # lien-verify: replay and check the public books
 npm start                       # API + MCP on :8402, keeper loop
+
+cd ../frontend && npm install
+npm run dev                     # web app on http://localhost:3000, reads the agent on :8402
 ```
+
+The frontend reads `NEXT_PUBLIC_LIEN_API` (default `http://localhost:8402`), `NEXT_PUBLIC_LIEN_ACCOUNT` and the two HCS topic ids from `frontend/.env.local`.
 
 On Windows, run commands from a terminal whose current folder uses an upper-case drive letter (`C:\...`). When a shell starts in `c:\...` (lower case, as some editors do), Node can load test-runner modules twice and the test tools fail with misleading errors.
 
 ## Deploying (Render or Railway)
 
-The repo has a `Dockerfile` (agent + public `deployments/`) and a Render blueprint (`render.yaml`).
+The repo has a `Dockerfile` (agent + public `contract/deployments/`) and a Render blueprint (`render.yaml`).
 Lien keeps no state that only lives on the server: on an empty disk it **rebuilds its borrowers, loans
 and books from the HCS ledger topic** at startup, so an ephemeral filesystem is fine.
 

@@ -11,13 +11,12 @@ WORKDIR /app
 COPY agent/package.json agent/package-lock.json agent/
 RUN cd agent && npm ci --no-audit --no-fund
 # @lien/pay-by-name, imported by the agent's MCP tool and Lien Pay
-COPY packages/pay-by-name/package.json packages/pay-by-name/package-lock.json packages/pay-by-name/
-RUN cd packages/pay-by-name && npm ci --omit=dev --no-audit --no-fund
-COPY packages/pay-by-name/src packages/pay-by-name/src
+COPY agent/packages/pay-by-name/package.json agent/packages/pay-by-name/package-lock.json agent/packages/pay-by-name/
+RUN cd agent/packages/pay-by-name && npm ci --omit=dev --no-audit --no-fund
 
 COPY agent/ agent/
 # Contract addresses, HCS topics, ERC-8004 id and lien.eth identity (public, no secrets).
-COPY deployments/ deployments/
+COPY contract/deployments/ contract/deployments/
 
 # The SQLite file is only a cache: on an empty disk Lien rebuilds borrowers, loans and books
 # from its HCS ledger topic at startup, so an ephemeral filesystem is fine.
