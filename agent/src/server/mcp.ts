@@ -59,10 +59,34 @@ function buildServer(lien: Lien) {
     async (a) => run(() => lien.score(a.ensName)),
   );
   server.registerTool(
+    "pool_info",
+    {
+      description:
+        "For lender agents: Lien Pool on Hedera. Shows its size, utilisation, Lien's fee, the senior share price and APY estimate, and how to deposit idle USDC (senior layer, behind Lien's first-loss capital).",
+      inputSchema: {},
+    },
+    async () => run(() => lien.poolInfo()),
+  );
+  server.registerTool(
+    "check_pay_to",
+    {
+      description:
+        "Pay-by-name check: before paying an x402 seller you know by ENS name, pass its name and the payTo from its 402. Returns ok=false if payTo is not the address the name commits to (its lien.repay rule while it has a Lien loan, else its ENSIP-11 Hedera address).",
+      inputSchema: { name: z.string().describe("seller's ENS name"), payTo: z.string().describe("payTo from the seller's 402 (0.0.x or 0x...)") },
+    },
+    async (a) => run(() => lien.checkPayTo(a)),
+  );
+  server.registerTool(
     "quote_payment",
     {
       description: "Lien Pay step 1: Lien reads an x402 seller's price and returns what would be added to your loan, with typed data for you to sign.",
-      inputSchema: { ensName: z.string(), url: z.string().url(), method: z.string().optional(), body: z.string().optional() },
+      inputSchema: {
+        ensName: z.string(),
+        url: z.string().url(),
+        method: z.string().optional(),
+        body: z.string().optional(),
+        sellerName: z.string().optional().describe("seller's ENS name; if set, Lien refuses to pay anywhere the name doesn't commit to"),
+      },
     },
     async (a) => run(() => lien.quotePayment(a)),
   );

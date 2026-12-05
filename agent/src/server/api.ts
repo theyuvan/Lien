@@ -8,6 +8,7 @@ import { config, HEDERA_CAIP2 } from "../config.js";
 import { Lien, LienError } from "../lien.js";
 import { Mirror, hashscanTopic } from "../hedera/mirror.js";
 import { mountMcp } from "./mcp.js";
+import { mountCcip } from "./ccip.js";
 import { cors, mountViews } from "./views.js";
 import { usdc } from "../util/units.js";
 import { log } from "../log.js";
@@ -91,12 +92,14 @@ export function createApp(lien: Lien) {
   );
   app.get("/loans/:id", wrap(async (req) => lien.status({ loanId: String(req.params.id) })));
   app.get("/status/:name", wrap(async (req) => lien.status({ ensName: String(req.params.name) })));
+  app.get("/pool", wrap(async () => lien.poolInfo()));
+  app.get("/pay-by-name/:name", wrap(async (req) => lien.checkPayTo({ name: String(req.params.name), payTo: z.string().parse(req.query.payTo) })));
   app.get("/score/:name", wrap(async (req) => lien.score(String(req.params.name))));
   app.get("/score/:name/report", wrap(async (req) => lien.report(String(req.params.name))));
   app.post(
     "/pay/quote",
     wrap(async (req) =>
-      lien.quotePayment(z.object({ ensName: z.string(), url: z.string().url(), method: z.string().optional(), body: z.string().optional(), headers: z.record(z.string(), z.string()).optional() }).parse(req.body)),
+      lien.quotePayment(z.object({ ensName: z.string(), url: z.string().url(), method: z.string().optional(), body: z.string().optional(), headers: z.record(z.string(), z.string()).optional(), sellerName: z.string().optional() }).parse(req.body)),
     ),
   );
   app.post("/pay/:quoteId", wrap(async (req) => lien.payOnBehalf({ quoteId: String(req.params.quoteId), drawSignature: z.string().parse(req.body?.drawSignature) as `0x${string}` })));
@@ -136,6 +139,7 @@ export function createApp(lien: Lien) {
   owner.get("/applications", (_req, res) => res.json(lien.store.applications()));
   owner.get("/loans", (_req, res) => res.json(lien.store.loans()));
   owner.post("/applications/:id/approve", wrap(async (req) => lien.ownerApprove(String(req.params.id))));
+  owner.post("/loans/:id/write-off", wrap(async (req) => lien.writeOff(String(req.params.id))));
   owner.post("/applications/:id/decline", wrap(async (req) => lien.ownerDecline(String(req.params.id), req.body?.reason)));
   owner.post(
     "/freeze",
@@ -151,6 +155,7 @@ export function createApp(lien: Lien) {
 
   mountViews(app, lien);
   mountMcp(app, lien);
+  mountCcip(app, lien);
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof z.ZodError) return void res.status(400).json({ error: "invalid input", issues: err.issues });
