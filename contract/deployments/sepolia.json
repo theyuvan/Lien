@@ -16,5 +16,7 @@
   "ethRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
   "verifiableFactory": "0xDa70306C98E97eCe36F997a21368e53298572991",
   "resolverImpl": "0x115eb53F0c60696633855F90b138178Fb40b2b2C",
-  "deployedAt": "2026-12-04T15:48:39.632Z"
+  "deployedAt": "2026-12-04T15:48:39.632Z",
+  "liveResolver": "0xe8f81Eaaf0D85C4ba6604F1Db0a22BC8533a2116",
+  "liveGateway": "https://lien-lxh9.onrender.com/ccip/{sender}/{data}.json"
 }

@@ -48,5 +48,20 @@ if (fs.existsSync(erc)) {
   fs.writeFileSync(erc, JSON.stringify({ ...d, agentURI }, null, 2) + "\n");
   console.log(`ERC-8004 agent ${d.agentId} URI -> ${agentURI} (tx ${hash})`);
 }
+const sep = path.join(ROOT, "contract", "deployments", "sepolia.json");
+const live = fs.existsSync(sep) ? JSON.parse(fs.readFileSync(sep, "utf8")) : {};
+if (live.liveResolver) {
+  const gateway = `${url}/ccip/{sender}/{data}.json`;
+  const { wallet, public: pub, account } = sepoliaClients();
+  const hash = await wallet.writeContract({
+    address: live.liveResolver as Address,
+    abi: parseAbi(["function setGateway(string url, address signer)"]),
+    functionName: "setGateway",
+    args: [gateway, account.address],
+  });
+  await pub.waitForTransactionReceipt({ hash });
+  fs.writeFileSync(sep, JSON.stringify({ ...live, liveGateway: gateway }, null, 2) + "\n");
+  console.log(`LienLiveResolver gateway -> ${gateway} (tx ${hash})`);
+}
 console.log("verify:", await ens.text(c.LIEN_ENS_NAME, "agent-endpoint[mcp]"));
 process.exit(0);
