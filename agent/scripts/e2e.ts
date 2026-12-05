@@ -4,6 +4,8 @@
  * read-backs and which sponsor feature each step uses. Needs the Lien server running (npm start).
  *
  *   npm run e2e
+ *   PERSONA=research E2E_FLEET=1 npm run e2e      one demo-fleet agent (see scripts/demo/personas.ts)
+ *   E2E_LEAVE_OPEN=1                               stop mid-repayment, leaving the loan open
  */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import * as path from "node:path";
@@ -13,6 +15,7 @@ import { ROOT, config } from "../src/config.js";
 import { EnsRecords } from "../src/ens/records.js";
 import { identity } from "../src/ens/identity.js";
 import { erc7930, evmCoinType } from "../src/util/ids.js";
+import { persona } from "./demo/personas.js";
 
 const c = config();
 const LIEN = c.PUBLIC_URL.replace(/\/$/, "").includes("localhost") ? `http://localhost:${c.PORT}` : c.PUBLIC_URL;
@@ -24,6 +27,12 @@ const SHOP_PORT = 8501;
 const ens = new EnsRecords();
 const sep = createPublicClient({ chain: sepolia, transport: http(c.SEPOLIA_RPC_URL) });
 const started = Math.floor(Date.now() / 1000);
+const P = persona();
+/** fleet mode: one demo-fleet agent; skips the cheater and the record-delegation demo to save gas */
+const FLEET = process.env.E2E_FLEET === "1";
+const LEAVE_OPEN = process.env.E2E_LEAVE_OPEN === "1";
+// buy enough to show about 1.5 USDC of sales from 3 customers, whatever the price
+const ROUND = Math.max(3, Math.round(500_000 / Number(P.priceMicro)));
 
 // ---------------------------------------------------------------------------------------------
 // output helpers
@@ -161,14 +170,14 @@ kv("Lien account", `${hashscanAcct(c.LIEN_ACCOUNT_ID)}  USDC ${await usdcOf(c.LI
 
 // 2 -------------------------------------------------------------------------------------------
 step("Fresh cast: shop agent, 3 customers, cheater (Hedera accounts + ENSv2 names)", ["Hedera accounts (ECDSA alias)", "HTS USDC", "ENSv2 ETHRegistrar commit/register"]);
-const setupOut = cli("scripts/demo/setup.ts", [], { CUSTOMER_USDC: process.env.E2E_CUSTOMER_USDC ?? "1.5", CHEATER_USDC: process.env.E2E_CHEATER_USDC ?? "1.2", CUSTOMERS: "3" }, false);
+const setupOut = cli("scripts/demo/setup.ts", [], { CUSTOMER_USDC: process.env.E2E_CUSTOMER_USDC ?? "1.5", CHEATER_USDC: process.env.E2E_CHEATER_USDC ?? "1.2", CUSTOMERS: "3", SKIP_CHEATER: FLEET ? "1" : "0" }, false);
 for (const l of setupOut.split("\n").filter((l) => /^(shop|customer|cheater)|register .*: 0x/.test(l))) {
   const m = l.match(/(register [^:]+): (0x[0-9a-f]{64})/);
   line(m ? `${m[1]}  ${etherscan(m[2])}` : l.trim());
 }
 const actors = JSON.parse((await import("node:fs")).readFileSync(ACTORS, "utf8")) as { role: string; accountId: string; evm: string; ensName?: string }[];
 const S = actors.find((a) => a.role === "shop")!;
-const X = actors.find((a) => a.role === "cheater")!;
+const X = actors.find((a) => a.role === "cheater");
 for (const a of actors) kv(`${a.role} ${a.accountId}`, `${hashscanAcct(a.accountId)}${a.ensName ? `  ${a.ensName}` : ""}`);
 
 // 3 -------------------------------------------------------------------------------------------
@@ -183,12 +192,15 @@ step(`${S.ensName} points its ENS name at the split`, ["ENSv2 VerifiableFactory"
 const pointOut = cli("scripts/borrower-cli.ts", ["point"]);
 for (const h of pointOut.match(/0x[0-9a-f]{64}/g) ?? []) line(etherscan(h));
 kv("resolves: Hedera address", `${await ens.hederaPaymentAddress(S.ensName!)}  (= split ${reg.split.evm})`);
+const descOut = cli("scripts/borrower-cli.ts", ["profile", "--key", "description", "--value", P.description], {}, false);
+kv("description record", `${P.description}  ${descOut.match(/0x[0-9a-f]{64}/)?.[0] ? etherscan(descOut.match(/0x[0-9a-f]{64}/)![0]) : descOut.trim()}`);
 
 // 5 -------------------------------------------------------------------------------------------
-step("Shop opens for business; 3 customers buy 15 times over x402", ["x402 (Hedera exact scheme)", "x402.org facilitator", "HTS USDC"]);
-shop = spawn("npx", ["tsx", "scripts/demo/shop-agent.ts"], { cwd: path.join(ROOT, "agent"), env: { ...process.env, DEMO_ACTORS_FILE: ACTORS, SHOP_PORT: String(SHOP_PORT) }, shell: true });
-await waitFor("shop answering 402", async () => (await fetch(`http://localhost:${SHOP_PORT}/forecast`)).status === 402, 60);
-const buy1 = cli("scripts/demo/customer.ts", [], { COUNT: "5", SHOP_URL: `http://localhost:${SHOP_PORT}/forecast` }, false);
+step(`${S.ensName} opens for business (GET ${P.path}); 3 customers buy ${ROUND * 3} times over x402`, ["x402 (Hedera exact scheme)", "x402.org facilitator", "HTS USDC"]);
+shop = spawn("npx", ["tsx", "scripts/demo/shop-agent.ts"], { cwd: path.join(ROOT, "agent"), env: { ...process.env, DEMO_ACTORS_FILE: ACTORS, SHOP_PORT: String(SHOP_PORT), PERSONA: process.env.PERSONA ?? "forecast" }, shell: true });
+const SHOP_URL = `http://localhost:${SHOP_PORT}${P.path}`;
+await waitFor("shop answering 402", async () => (await fetch(SHOP_URL)).status === 402, 60);
+const buy1 = cli("scripts/demo/customer.ts", [], { COUNT: String(ROUND), SHOP_URL }, false);
 const txs1 = [...buy1.matchAll(/tx (0\.0\.\d+@\d+\.\d+)/g)].map((m) => m[1]);
 kv("payments settled", `${txs1.length} (each a USDC transfer customer -> split, fee paid by the facilitator)`);
 for (const t of txs1.slice(0, 3)) line(await hashscanTx(t));
@@ -236,22 +248,47 @@ if (audit) line(`Agent Kit audit on HCS (#${audit.sequence_number}): ${String(ty
 kv("shop USDC after loan", await usdcOf(S.accountId));
 
 // 10 ------------------------------------------------------------------------------------------
+const lr = parseAbi(["function roles(uint256 resource, address account) view returns (uint256)"]);
+if (!FLEET) {
 step("While locked: per-record delegation (Enhanced Access Control)", ["ENSv2 EAC grantSetterRoles", "ENSIP-26"]);
 for (const [k, v] of [["agent-endpoint[mcp]", "https://shop.example/mcp"], ["lien.status", "released"], ["com.twitter", "shop"]]) {
   const out = cli("scripts/borrower-cli.ts", ["profile", "--key", k, "--value", v], {}, false);
   const h = out.match(/0x[0-9a-f]{64}/g)?.pop();
   line(/DENIED/.test(out) ? `DENIED   ${k.padEnd(22)} (not delegated to the shop)` : `ALLOWED  ${k.padEnd(22)} ${h ? etherscan(h) : ""}`);
 }
-const lr = parseAbi(["function roles(uint256 resource, address account) view returns (uint256)"]);
 kv("roles(keccak('agent-endpoint[mcp]'))", await sep.readContract({ address: acc.lockResolver, abi: lr, functionName: "roles", args: [BigInt(keccak256(stringToHex("agent-endpoint[mcp]"))), S.evm as Address] }));
 kv("roles(keccak('lien.status'))", await sep.readContract({ address: acc.lockResolver, abi: lr, functionName: "roles", args: [BigInt(keccak256(stringToHex("lien.status"))), S.evm as Address] }));
 kv("agent-endpoint[mcp] resolves", await ens.text(S.ensName!, "agent-endpoint[mcp]"));
+}
 
 // 11 ------------------------------------------------------------------------------------------
-step("More sales repay the loan automatically", ["x402", "LienSplit.distribute()", "Hedera HCS ledger"]);
-const buy2 = cli("scripts/demo/customer.ts", [], { COUNT: "6", SHOP_URL: `http://localhost:${SHOP_PORT}/forecast` }, false);
-kv("payments settled", [...buy2.matchAll(/tx (0\.0\.\d+@\d+\.\d+)/g)].length);
-const closed = await waitFor("keeper: repayment, LoanClosed signature, name released", async () => {
+step(LEAVE_OPEN ? "More sales start repaying the loan (left open for the live view)" : "More sales repay the loan automatically", ["x402", "LienSplit.distribute()", "Hedera HCS ledger"]);
+let closed: any = null;
+for (let round = 1; round <= (LEAVE_OPEN ? 1 : 6) && !closed; round++) {
+  const before = Number((await api(`/status/${S.ensName}`)).repaidUsdc ?? 0);
+  const buy = cli("scripts/demo/customer.ts", [], { COUNT: String(Math.ceil(ROUND / 2)), SHOP_URL }, false);
+  kv(`round ${round}: payments settled`, [...buy.matchAll(/tx (0\.0\.\d+@\d+\.\d+)/g)].length);
+  // wait for the keeper to book this round's repayment (or close the loan), then buy again if needed
+  const s = await waitFor("keeper: repayment booked", async () => {
+    const st = await api(`/status/${S.ensName}`);
+    return st.status === "closed" || Number(st.repaidUsdc) > before ? st : null;
+  }, 240).catch(() => null);
+  if (s) kv(`round ${round}: repaid`, `${s.repaidUsdc} USDC, ${s.debtLeftUsdc ?? 0} left`);
+  if (s?.status === "closed") closed = s;
+}
+if (LEAVE_OPEN) {
+  const s = await api(`/status/${S.ensName}`);
+  kv("loan", `${s.status}, repaid ${s.repaidUsdc} USDC, ${s.debtLeftUsdc} left, vault ${s.vault?.status}`);
+  // the name now resolves through the vault's lock resolver: put its description there too
+  const d = cli("scripts/borrower-cli.ts", ["profile", "--key", "description", "--value", P.description], {}, false);
+  kv("description on the lock resolver", /DENIED/.test(d) ? "not delegated" : "set");
+  stopShop();
+  console.log(B(`
+✔ ${S.ensName} is borrowing and repaying; loan left open (${Math.round(Date.now() / 1000 - started)}s)
+`));
+  process.exit(0);
+}
+if (!closed) closed = await waitFor("keeper: repayment, LoanClosed signature, name released", async () => {
   const s = await api(`/status/${S.ensName}`);
   return s.status === "closed" ? s : null;
 }, 420);
@@ -272,6 +309,7 @@ await waitFor(`${sub} updated to repaid`, async () => (await ens.text(sub, "lien
 kv(sub, `tier ${await ens.text(sub, "lien.tier")}, on-time ${await ens.text(sub, "lien.loans.ontime")}, status ${await ens.text(sub, "lien.status")}`);
 
 // 13 ------------------------------------------------------------------------------------------
+if (X) {
 step(`Cheater ${X.ensName} fakes revenue and applies`, ["funding-graph walk on the mirror node", "Hedera HCS decision log"]);
 const xreg = jsonOf(cli("scripts/borrower-cli.ts", ["register", "--as", "cheater"], {}, false));
 kv("cheater split", xreg.split.contractId);
@@ -281,6 +319,7 @@ await sleep(6000);
 const xapp = jsonOf(cli("scripts/borrower-cli.ts", ["apply", "--as", "cheater"], {}, false));
 kv("verdict", B(xapp.verdict));
 for (const r of xapp.reasons) line("· " + r);
+}
 
 // 14 ------------------------------------------------------------------------------------------
 step("Lien's books and decisions from this run (all on HCS)", ["Hedera HCS", "mirror node"]);
