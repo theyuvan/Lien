@@ -4,9 +4,11 @@
   "description": "Lien contracts: LienSplit (Hedera) and LienVault (ENSv2 on Sepolia)",
   "scripts": {
     "compile": "hardhat compile",
-    "test": "hardhat test test/LienSplit.test.ts test/LienVault.test.ts",
+    "test": "hardhat test test/LienSplit.test.ts test/LienVault.test.ts test/LienPool.test.ts test/LienLiveResolver.test.ts",
     "deploy:hedera": "hardhat run scripts/deploy-hedera.ts --network hederaTestnet",
     "deploy:sepolia": "hardhat run scripts/deploy-sepolia.ts --network sepolia",
+    "deploy:pool": "hardhat run scripts/deploy-pool.ts --network hederaTestnet",
+    "deploy:live": "hardhat run scripts/deploy-live-resolver.ts --network sepolia",
     "test:fork": "cross-env FORK=1 hardhat test test/ens-fork.test.ts"
   },
   "license": "ISC",

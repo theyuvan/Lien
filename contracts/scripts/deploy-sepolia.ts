@@ -39,13 +39,20 @@ async function main() {
   const address = await vault.getAddress();
   console.log(`LienVault: ${address}`);
   await (await vault.setAllowedRegistry(ethRegistry, true)).wait();
+  // lien.repay is written by the fleet hot key, so the vault operator key can stay offline.
+  let recordAgent = deployer.address;
+  if (process.env.ENS_AGENT_PRIVATE_KEY) {
+    recordAgent = new ethers.Wallet(process.env.ENS_AGENT_PRIVATE_KEY).address;
+    await (await vault.setRecordAgent(recordAgent)).wait();
+  }
+  console.log(`lien.repay record agent: ${recordAgent}`);
 
   const out = path.join(__dirname, "..", "..", "deployments");
   fs.mkdirSync(out, { recursive: true });
   const file = path.join(out, `${network.name}.json`);
   fs.writeFileSync(
     file,
-    JSON.stringify({ chainId: 11155111, lender: deployer.address, signer, vault: address, borrowerTextKeys, ethRegistry, verifiableFactory: ENS_VERIFIABLE_FACTORY, resolverImpl: ENS_PERMISSIONED_RESOLVER_IMPL, deployedAt: new Date().toISOString() }, null, 2) + "\n",
+    JSON.stringify({ chainId: 11155111, lender: deployer.address, signer, recordAgent, vault: address, borrowerTextKeys, ethRegistry, verifiableFactory: ENS_VERIFIABLE_FACTORY, resolverImpl: ENS_PERMISSIONED_RESOLVER_IMPL, deployedAt: new Date().toISOString() }, null, 2) + "\n",
   );
   console.log(`wrote ${file}`);
 }
