@@ -15,6 +15,7 @@ import { config, ROOT } from "../../src/config.js";
 import { hederaClient } from "../../src/hedera/client.js";
 import { sepoliaClients } from "../../src/ens/client.js";
 import { loadActors, saveActors, type Actor } from "./actors.js";
+import { persona } from "./personas.js";
 
 const c = config();
 const client = hederaClient();
@@ -76,7 +77,7 @@ async function borrower(role: "shop" | "cheater", label: string, usdcAmount: num
   console.log(`${role}: ${ensName} registered`);
 }
 
-await borrower("shop", "lienshop", 0);
+await borrower("shop", persona().label, 0);
 for (let i = have("customer"); i < CUSTOMERS; i++) {
   const a = await createAccount(5);
   await sendUsdc(a.accountId, CUSTOMER_USDC);
@@ -84,7 +85,7 @@ for (let i = have("customer"); i < CUSTOMERS; i++) {
   saveActors(actors);
   console.log(`customer${i + 1}: ${a.accountId} with ${CUSTOMER_USDC} USDC`);
 }
-await borrower("cheater", "liencheat", CHEATER_USDC);
+if (process.env.SKIP_CHEATER !== "1") await borrower("cheater", "liencheat", CHEATER_USDC);
 
 console.log("\nDemo cast:");
 for (const a of loadActors()) console.log(`  ${a.role.padEnd(8)} ${a.accountId.padEnd(14)} ${a.ensName ?? ""}`);

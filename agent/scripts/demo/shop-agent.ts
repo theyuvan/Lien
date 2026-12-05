@@ -13,6 +13,7 @@ import { HTTPFacilitatorClient } from "@x402/core/server";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import { ROOT } from "../../src/config.js";
 import { actor } from "./actors.js";
+import { persona } from "./personas.js";
 
 const network = (process.env.HEDERA_NETWORK === "mainnet" ? "hedera:mainnet" : "hedera:testnet") as `hedera:${string}`;
 const usdcId = process.env.USDC_TOKEN_ID ?? "0.0.429274";
@@ -20,7 +21,8 @@ const name = process.env.BORROWER_ENS_NAME ?? actor("shop")?.ensName ?? "shop.et
 const saved = path.join(ROOT, "data", `borrower-${name}.json`);
 const payTo = process.env.SHOP_PAYTO ?? (fs.existsSync(saved) ? JSON.parse(fs.readFileSync(saved, "utf8")).payTo : undefined);
 if (!payTo) throw new Error("set SHOP_PAYTO (the split contract id) or register the borrower first");
-const price = process.env.SHOP_PRICE_MICRO ?? "100000"; // 0.10 USDC
+const kind = persona(); // PERSONA=research|trading|translation|image|forecast
+const price = process.env.SHOP_PRICE_MICRO ?? kind.priceMicro;
 const port = Number(process.env.SHOP_PORT ?? 8500);
 
 const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: process.env.X402_FACILITATOR_URL ?? "https://x402.org/facilitator" })).register(
@@ -32,17 +34,16 @@ const app = express();
 app.use(
   paymentMiddleware(
     {
-      "GET /forecast": {
+      [`GET ${kind.path}`]: {
         accepts: { scheme: "exact", network, payTo, price: { amount: price, asset: usdcId } },
-        description: `${name}: a short market forecast`,
+        description: `${name}: ${kind.description}`,
         mimeType: "application/json",
       },
     },
     server,
   ),
 );
-app.get("/forecast", (_req, res) => {
-  const moods = ["calm", "choppy", "trending up", "trending down"];
-  res.json({ by: name, forecast: moods[Math.floor(Math.random() * moods.length)], at: new Date().toISOString() });
+app.get(kind.path, (_req, res) => {
+  res.json(kind.respond(name));
 });
-app.listen(port, () => console.log(`${name} selling GET /forecast for ${Number(price) / 1e6} USDC, payTo ${payTo}, on :${port}`));
+app.listen(port, () => console.log(`${name} selling GET ${kind.path} for ${Number(price) / 1e6} USDC, payTo ${payTo}, on :${port}`));
