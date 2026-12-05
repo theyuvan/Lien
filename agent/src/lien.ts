@@ -21,7 +21,7 @@ import { lienPayingFetch, quote, usdcRequirement, settlementOf } from "./x402/cl
 import { erc7930, entityToEvm } from "./util/ids.js";
 import { usdc, fmtUsdc } from "./util/units.js";
 import { log } from "./log.js";
-import { checkPayTo } from "../../packages/pay-by-name/src/index.js";
+import { checkPayTo } from "../packages/pay-by-name/src/index.js";
 
 export class LienError extends Error {
   constructor(message: string, readonly status = 400) {
