@@ -26,3 +26,4 @@ skills-lock.json
 !/docs/ENS.md
 !/docs/AGENTS.md
 docs/brand/
+docs/e2e-run-*.txt
