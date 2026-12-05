@@ -1,21 +1,23 @@
 @import "tailwindcss";
 
-/* Lien: amber credit terminal. Warm black ground, amber only on what is active, bone at rest,
-   red only for failure. Hairline rules, square corners, no shadows. */
+/* Lien: the signal box. Enamel charcoal panel, signal-white lines and text, signal yellow only on
+   the lit route, the current step and the primary action, signal red only for stop states.
+   Hairline rules, thick square-capped track, 2px plate corners, no shadows or gradients. */
 :root {
-  --ground: #0c0b09;
-  --panel: #110f0c;
-  --panel-2: #17150f;
-  --rule: #2a2620;
-  --rule-strong: #3d382f;
-  --bone: #ece7dc;
-  --bone-2: #b9b2a5; /* secondary text, 9.2:1 on ground */
-  --bone-3: #8a8377; /* tertiary / labels, 5.1:1 on ground */
-  --amber: #ffb000;
-  --amber-2: #c98a00;
-  --amber-wash: #ffb00014;
-  --red: #ff5a4a;
-  --red-wash: #ff5a4a14;
+  --ground: #121417;
+  --panel: #171a1e;
+  --panel-2: #1d2126;
+  --rule: #2a2e34;
+  --rule-strong: #3d434b;
+  --track: #4a5059; /* unlit track */
+  --ink: #ece9e2; /* signal white, 15.6:1 on ground */
+  --ink-2: #b4b1aa; /* secondary, 8.9:1 */
+  --ink-3: #8f8d88; /* tertiary, 5.6:1 */
+  --lit: #f2c14e; /* signal yellow */
+  --lit-2: #d9a630;
+  --lit-wash: #f2c14e1a;
+  --stop: #ef5b4c; /* signal red, 5.1:1 */
+  --stop-wash: #ef5b4c1a;
   color-scheme: dark;
 }
 
@@ -25,38 +27,46 @@
   --color-panel-2: var(--panel-2);
   --color-rule: var(--rule);
   --color-rule-strong: var(--rule-strong);
-  --color-bone: var(--bone);
-  --color-bone-2: var(--bone-2);
-  --color-bone-3: var(--bone-3);
-  --color-amber: var(--amber);
-  --color-amber-2: var(--amber-2);
-  --color-red: var(--red);
+  --color-track: var(--track);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-lit: var(--lit);
+  --color-lit-2: var(--lit-2);
+  --color-stop: var(--stop);
+  /* the older component names map onto the signal palette */
+  --color-bone: var(--ink);
+  --color-bone-2: var(--ink-2);
+  --color-bone-3: var(--ink-3);
+  --color-amber: var(--lit);
+  --color-amber-2: var(--lit-2);
+  --color-red: var(--stop);
   --font-sans: var(--font-ui);
   --font-mono: var(--font-figures);
-  --font-display: var(--font-display);
+  --font-display: var(--font-ui);
+  --radius-plate: 2px;
 }
 
 html,
 body {
   background: var(--ground);
-  color: var(--bone);
+  color: var(--ink);
 }
 
 body {
   font-family: var(--font-ui), system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.5;
+  font-size: 16px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "ss01", "cv11";
 }
 
 /* browser surfaces carry the design too */
 ::selection {
-  background: var(--amber);
+  background: var(--lit);
   color: var(--ground);
 }
 * {
-  caret-color: var(--amber);
+  caret-color: var(--lit);
   scrollbar-color: var(--rule-strong) var(--ground);
   scrollbar-width: thin;
 }
@@ -72,11 +82,21 @@ body {
   border: 2px solid var(--ground);
 }
 :focus-visible {
-  outline: 2px solid var(--amber);
+  outline: 2px solid var(--lit);
   outline-offset: 2px;
 }
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+p,
+li,
+dd {
+  text-wrap: pretty;
+}
 a {
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
   text-decoration-thickness: 1px;
 }
 
@@ -88,7 +108,14 @@ a {
   letter-spacing: -0.01em;
 }
 
-/* the panel mosaic: hairline-ruled modules, no padding inflation */
+/* a field or column name: small, achromatic; never an eyebrow above a heading */
+.label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+/* the older mosaic grid, kept for the dense operator screens */
 .mosaic {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -101,16 +128,48 @@ a {
   min-width: 0;
 }
 
-/* labels: small, tracked, achromatic; never above a heading as an eyebrow */
-.label {
-  font-family: var(--font-figures), ui-monospace, monospace;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--bone-3);
+/* relay motion: nothing eases. A section lights in two frames, like a lever clicking over. */
+@keyframes relay {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.relay {
+  animation: relay 180ms steps(2, jump-none) both;
+}
+/* the current signal: a slow two-frame aspect change */
+@keyframes aspect {
+  0%,
+  59% {
+    opacity: 1;
+  }
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+}
+.aspect {
+  animation: aspect 1.6s steps(1) infinite;
 }
 
-/* the blinking phosphor cursor on the command line */
+/* a new line arriving in the live feed: one relay step, then rest */
+@keyframes arrive {
+  0%,
+  50% {
+    background: var(--lit-wash);
+  }
+  100% {
+    background: transparent;
+  }
+}
+.arrive {
+  animation: arrive 1.2s steps(2, jump-none);
+}
+
+/* kept for older call sites: a busy marker inside a button */
 @keyframes blink {
   0%,
   49% {
@@ -125,35 +184,17 @@ a {
   display: inline-block;
   width: 0.6em;
   height: 1.1em;
-  background: var(--amber);
+  background: currentColor;
   vertical-align: text-bottom;
   animation: blink 1.1s steps(1) infinite;
 }
-
-/* a new line arriving in a live feed: a brief amber scan, then rest */
-@keyframes arrive {
-  from {
-    background: #ffb00026;
-  }
-  to {
-    background: transparent;
-  }
-}
-.arrive {
-  animation: arrive 1.6s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* the landing hero entrance: lines type in once, from an already-visible default */
-@keyframes typein {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
 .typein {
-  animation: typein 0.38s steps(18, end) both;
+}
+
+@keyframes flow {
+  to {
+    stroke-dashoffset: -22;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -162,12 +203,5 @@ a {
   *::after {
     animation: none !important;
     transition: none !important;
-  }
-}
-
-/* payment lines on the credit map flow toward the split */
-@keyframes flow {
-  to {
-    stroke-dashoffset: -22;
   }
 }
