@@ -23,14 +23,17 @@ const done: string[] = [];
 for (const [i, key] of order.entries()) {
   const last = i === order.length - 1;
   console.log(`\n=== demo fleet ${i + 1}/${order.length}: ${PERSONAS[key].label} (${key}) ===\n`);
+  let ok = false;
   try {
     run("scripts/e2e.ts", { PERSONA: key, E2E_FLEET: "1", E2E_LEAVE_OPEN: last && leaveLastOpen ? "1" : "0" });
     done.push(key);
+    ok = true;
   } catch (e) {
     console.error(`${key} failed: ${(e as Error).message.split("\n")[0]}; continuing with the next agent`);
   }
-  // the open loan's agent and customers keep their funds so it can keep repaying later
-  if (!(last && leaveLastOpen)) run("scripts/demo/reclaim.ts");
+  // the open loan's agent and customers keep their funds so it can keep repaying later;
+  // a failed run has no open loan, so its funds always go back to Lien
+  if (!(ok && last && leaveLastOpen)) run("scripts/demo/reclaim.ts");
 }
 console.log(`\nDemo fleet finished: ${done.join(", ") || "none"} of ${order.join(", ")}`);
 process.exit(done.length ? 0 : 1);
