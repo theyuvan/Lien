@@ -30,6 +30,8 @@ const schema = z.object({
   MIRROR_NODE_URL: z.string().url().default("https://testnet.mirrornode.hedera.com"),
   USDC_TOKEN_ID: z.string().default("0.0.429274"),
   SPLIT_FACTORY: z.string().default(hederaDeploy.splitFactory ?? ""),
+  /** LienPool (other agents' deposits + Lien's first-loss capital). Empty: lend from Lien's account. */
+  POOL_ADDRESS: z.string().default(hederaDeploy.pool ?? ""),
   HCS_LEDGER_TOPIC: z.string().default(hcsDeploy.ledgerTopic ?? ""),
   HCS_DECISIONS_TOPIC: z.string().default(hcsDeploy.decisionsTopic ?? ""),
 
@@ -80,11 +82,20 @@ const schema = z.object({
   TREASURY_FLOOR_USDC: num(5),
   TREASURY_FLOOR_HBAR: num(5),
   LIEN_PAY_FEE_BPS: num(200),
+  /** Sybil limits: clean split revenue must span this many days, and a first loan is this small at most. */
+  MIN_HISTORY_DAYS: num(0), // 0 for the testnet demo (sales arrive within minutes); raise for real use
+  FIRST_LOAN_MAX_USDC: num(2),
   /** One-off fee on a borrower's first loan; covers deploying its split (~2M gas on Hedera). */
   SETUP_FEE_USDC: num(0.1),
   /** The keeper only pays for distribute() on a split with an open loan, and only once this much has
    *  arrived, the payment would clear the debt, the loan is overdue, or DISTRIBUTE_MAX_WAIT_SEC passed. */
   MIN_DISTRIBUTE_USDC: num(0.25),
+  /** Guardian: the offer's step-up share = share × this (capped at the default share). */
+  GUARDIAN_STEP_FACTOR: num(1.5),
+  /** Guardian: step up when the last GUARDIAN_WINDOW_DAYS of clean income fall below this share of
+   *  the daily income the loan was underwritten on; step back down once it recovers above it. */
+  GUARDIAN_DROP: num(0.5),
+  GUARDIAN_WINDOW_DAYS: num(2),
   DISTRIBUTE_MAX_WAIT_SEC: num(6 * 3600),
 
   // --- Runtime ----------------------------------------------------------------------------------
