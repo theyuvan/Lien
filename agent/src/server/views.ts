@@ -322,7 +322,7 @@ export function mountViews(app: Express, lien: Lien) {
       cached(`name:${req.params.name}`, 15_000, async () => {
         const name = String(req.params.name).toLowerCase();
         const ens = lien.ens;
-        const [owner, resolver, payTo, status, loan, mcp, context] = await Promise.all([
+        const [owner, resolver, payTo, status, loan, mcp, context, description] = await Promise.all([
           ens.ownerOf(name).catch(() => null),
           ens.resolverOf(name).catch(() => null),
           ens.hederaPaymentAddress(name),
@@ -330,8 +330,9 @@ export function mountViews(app: Express, lien: Lien) {
           ens.text(name, "lien.loan"),
           ens.text(name, "agent-endpoint[mcp]"),
           ens.text(name, "agent-context"),
+          ens.text(name, "description"),
         ]);
-        return { name, owner, resolver, hederaPaymentAddress: payTo, lienStatus: status, lienLoan: loan, mcp, agentContext: context, lockedByVault: owner ? getAddress(owner) === getAddress(c.LIEN_VAULT || owner) && !!c.LIEN_VAULT : false };
+        return { name, owner, resolver, hederaPaymentAddress: payTo, lienStatus: status, lienLoan: loan, mcp, agentContext: context, description, lockedByVault: owner ? getAddress(owner) === getAddress(c.LIEN_VAULT || owner) && !!c.LIEN_VAULT : false };
       }),
     ),
   );

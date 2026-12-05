@@ -81,6 +81,10 @@ export class Keeper {
         continue;
       }
       const h = this.lien.history(b.evm);
+      // the agent's own description; while its name sits in the vault it may not resolve, so keep the last one seen
+      const seen = await this.lien.ens.text(b.ens_name, "description").catch(() => null);
+      if (seen) store.set(`about:${b.ens_name}`, seen.slice(0, 200));
+      const about = store.get(`about:${b.ens_name}`) ?? undefined;
       const record: FleetRecord = {
         borrowerName: b.ens_name,
         borrowerEvm: b.evm as `0x${string}`,
@@ -92,6 +96,7 @@ export class Keeper {
         late: h.late,
         defaults: h.defaults,
         status: loans.some((l) => l.status === "open") ? "active" : loans.some((l) => l.status === "closed") ? "repaid" : "active",
+        about,
       };
       const fingerprint = JSON.stringify({ ...record, points: undefined, daysActive: undefined });
       if (state === "present" && store.get(`fleet-record:${b.ens_name}`) === fingerprint) continue;

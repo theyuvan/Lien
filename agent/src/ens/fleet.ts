@@ -51,6 +51,8 @@ export interface FleetRecord {
   late: number;
   defaults: number;
   status: "active" | "repaid";
+  /** what the agent does, copied from its own name's `description` record */
+  about?: string;
 }
 
 export const fleetName = (borrowerName: string) => `${borrowerName.split(".")[0]}.${config().LIEN_ENS_NAME}`;
@@ -116,7 +118,7 @@ export class Fleet {
       "lien.loans.late": String(r.late),
       "lien.loans.defaults": String(r.defaults),
       "lien.report": `${config().PUBLIC_URL}/score/${r.borrowerName}/report`,
-      description: `Lien credit record for ${r.borrowerName}: tier ${r.tier}. Pays to its Lien split on Hedera.`,
+      description: `${r.about ? `${r.about.replace(/\s+$/, "")} ` : ""}Lien credit record for ${r.borrowerName}: tier ${r.tier}. Pays to its Lien split on Hedera.`,
     };
     const calls: Hex[] = Object.entries(texts).map(([k, v]) =>
       encodeFunctionData({ abi: resolverWriteAbi, functionName: "setText", args: [dns, k, v] }),
