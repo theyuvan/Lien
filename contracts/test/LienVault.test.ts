@@ -79,6 +79,31 @@ describe("LienVault", () => {
     await expect(registry.connect(borrower).setResolver(labelHash, borrower.address)).to.be.revertedWith("no SET_RESOLVER");
   });
 
+  it("lets only Lien's record agent edit lien.repay, and clears it on release", async () => {
+    await vault.setRecordAgent(stranger.address); // e.g. the fleet hot key
+    const r = await lock();
+    const rule = '{"lender":"0.0.7098247","payTo":"0.0.11728544","shareBps":2000}';
+    await r.connect(stranger).setText(dns, "lien.repay", rule);
+    expect(await r.text(dns, "lien.repay")).to.equal(rule);
+    // the record agent holds that one record only; the borrower can't touch it
+    await expect(r.connect(stranger).setText(dns, "lien.status", "x")).to.be.revertedWithCustomError(r, "Unauthorized");
+    await expect(r.connect(borrower).setText(dns, "lien.repay", "{}")).to.be.revertedWithCustomError(r, "Unauthorized");
+    await expect(vault.connect(borrower).setBorrowerText(1n, "lien.repay", "{}")).to.be.revertedWithCustomError(vault, "ProtectedRecord");
+    await expect(vault.connect(borrower).setRecordAgent(borrower.address)).to.be.revertedWithCustomError(vault, "NotLender");
+
+    await vault.markFunded(1n);
+    const deadline = BigInt((await time.latest()) + 600);
+    const { chainId } = await ethers.provider.getNetwork();
+    const sig = await lender.signTypedData(
+      { name: "LienVault", version: "1", chainId, verifyingContract: await vault.getAddress() },
+      { LoanClosed: [{ name: "loanId", type: "uint256" }, { name: "deadline", type: "uint256" }] },
+      { loanId: 1n, deadline },
+    );
+    await vault.release(1n, deadline, sig);
+    expect(await r.text(dns, "lien.repay")).to.equal("");
+    expect(await r.scopedRoles(BigInt(ethers.keccak256(ethers.toUtf8Bytes("lien.repay"))), stranger.address)).to.equal(0n);
+  });
+
   it("protects locked records in the borrower passthroughs", async () => {
     await lock();
     await expect(vault.connect(borrower).setBorrowerAddress(1n, COIN_HEDERA_TESTNET, stranger.address)).to.be.revertedWithCustomError(vault, "ProtectedRecord");

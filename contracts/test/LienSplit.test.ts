@@ -9,7 +9,7 @@ const USDC = (n: number) => BigInt(Math.round(n * 1e6));
 async function signTerms(
   borrower: HardhatEthersSigner,
   split: LienSplit,
-  t: { loanId: bigint; principal: bigint; debt: bigint; shareBps: number; defaultShareBps: number; dueAt: bigint; deadline: bigint },
+  t: { loanId: bigint; principal: bigint; debt: bigint; shareBps: number; stepShareBps?: number; defaultShareBps: number; dueAt: bigint; deadline: bigint },
 ) {
   const { chainId } = await ethers.provider.getNetwork();
   return borrower.signTypedData(
@@ -21,12 +21,13 @@ async function signTerms(
         { name: "principal", type: "uint256" },
         { name: "debt", type: "uint256" },
         { name: "shareBps", type: "uint16" },
+        { name: "stepShareBps", type: "uint16" },
         { name: "defaultShareBps", type: "uint16" },
         { name: "dueAt", type: "uint64" },
         { name: "deadline", type: "uint256" },
       ],
     },
-    { split: await split.getAddress(), ...t },
+    { split: await split.getAddress(), ...t, stepShareBps: t.stepShareBps ?? t.shareBps },
   );
 }
 
@@ -47,13 +48,13 @@ describe("LienSplit", () => {
     await usdc.mint(customer.address, USDC(1000));
   });
 
-  async function open(principal = USDC(5), debt = USDC(5.5), shareBps = 2000, defaultShareBps = 5000) {
+  async function open(principal = USDC(5), debt = USDC(5.5), shareBps = 2000, defaultShareBps = 5000, stepShareBps = shareBps) {
     const dueAt = BigInt((await time.latest()) + 7 * 86400);
     const deadline = BigInt((await time.latest()) + 600);
-    const t = { loanId: 1n, principal, debt, shareBps, defaultShareBps, dueAt, deadline };
+    const t = { loanId: 1n, principal, debt, shareBps, stepShareBps, defaultShareBps, dueAt, deadline };
     const sig = await signTerms(borrower, split, t);
     await usdc.connect(lender).approve(await split.getAddress(), principal);
-    await split.connect(lender).openLoan(t.loanId, principal, debt, shareBps, defaultShareBps, dueAt, deadline, sig);
+    await split.connect(lender).openLoan(t.loanId, principal, debt, shareBps, stepShareBps, defaultShareBps, dueAt, deadline, sig);
     return t;
   }
 
@@ -84,10 +85,10 @@ describe("LienSplit", () => {
     await usdc.connect(lender).approve(await split.getAddress(), USDC(5));
     // lender tries to inflate the debt
     await expect(
-      split.connect(lender).openLoan(1n, USDC(5), USDC(9), 2000, 5000, dueAt, deadline, sig),
+      split.connect(lender).openLoan(1n, USDC(5), USDC(9), 2000, 2000, 5000, dueAt, deadline, sig),
     ).to.be.revertedWithCustomError(split, "BadSignature");
     await expect(
-      split.connect(other).openLoan(1n, USDC(5), USDC(5.5), 2000, 5000, dueAt, deadline, sig),
+      split.connect(other).openLoan(1n, USDC(5), USDC(5.5), 2000, 2000, 5000, dueAt, deadline, sig),
     ).to.be.revertedWithCustomError(split, "NotLender");
   });
 
@@ -135,6 +136,25 @@ describe("LienSplit", () => {
     expect(await split.debt()).to.equal(USDC(5.71));
     // replay fails: nonce moved
     await expect(split.drawDebt(USDC(0.21), ref, deadline, sig)).to.be.revertedWithCustomError(split, "BadSignature");
+  });
+
+  it("guardian steps up only to the share the borrower signed for, and back down", async () => {
+    await open(USDC(5), USDC(5.5), 2000, 5000, 3000);
+    await expect(split.connect(other).stepUp()).to.be.revertedWithCustomError(split, "NotLender");
+    await expect(split.stepUp()).to.emit(split, "ShareChanged").withArgs(1n, 3000, true);
+    await usdc.connect(customer).transfer(await split.getAddress(), USDC(10));
+    await expect(split.distribute()).to.changeTokenBalances(usdc, [lender, borrower], [USDC(3), USDC(7)]);
+    await expect(split.stepDown()).to.emit(split, "ShareChanged").withArgs(1n, 2000, false);
+    expect(await split.currentShareBps()).to.equal(2000);
+  });
+
+  it("rejects a step-up share outside base..default", async () => {
+    const dueAt = BigInt((await time.latest()) + 86400);
+    const deadline = BigInt((await time.latest()) + 600);
+    const t = { loanId: 1n, principal: USDC(5), debt: USDC(5.5), shareBps: 2000, stepShareBps: 6000, defaultShareBps: 5000, dueAt, deadline };
+    const sig = await signTerms(borrower, split, t);
+    await usdc.connect(lender).approve(await split.getAddress(), USDC(5));
+    await expect(split.openLoan(1n, USDC(5), USDC(5.5), 2000, 6000, 5000, dueAt, deadline, sig)).to.be.revertedWithCustomError(split, "BadTerms");
   });
 
   it("blocks a second loan while one is open", async () => {

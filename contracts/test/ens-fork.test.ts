@@ -152,6 +152,12 @@ describeFork("LienVault full flow on the live .eth registry (Sepolia fork)", fun
     const mcpResource = BigInt(ethers.keccak256(ethers.toUtf8Bytes("agent-endpoint[mcp]")));
     expect(await lr.hasRoles(mcpResource, 1n << 4n, borrower.address)).to.equal(true);
 
+    // lien.repay: only Lien's record agent (the lender by default) may write it, by per-record role
+    await expect(lr.setText(dns, "lien.repay", "{}")).to.be.reverted; // not the borrower
+    const asLien = lr.connect(lender) as typeof lr;
+    await (await asLien.setText(dns, "lien.repay", '{"shareBps":2000}')).wait();
+    await expect(asLien.setText(dns, "lien.status", "x")).to.be.reverted; // only that one record
+
     await vault.markFunded(1n);
     const deadline = BigInt(now + 3600);
     const { chainId } = await ethers.provider.getNetwork();
@@ -166,6 +172,7 @@ describeFork("LienVault full flow on the live .eth registry (Sepolia fork)", fun
     // and the borrower now holds root roles as the new owner of the resolver).
     const lr2 = new ethers.Contract(loan.lockResolver, ["function roles(uint256 resource, address account) view returns (uint256)"], borrower);
     expect(await lr2.roles(BigInt(ethers.keccak256(ethers.toUtf8Bytes("agent-endpoint[mcp]"))), borrower.address)).to.equal(0n);
+    expect(await lr2.roles(BigInt(ethers.keccak256(ethers.toUtf8Bytes("lien.repay"))), lender.address)).to.equal(0n);
     expect((await registry.getState(labelHash)).latestOwner).to.equal(borrower.address);
     expect(await registry.getResolver(label)).to.equal(ethers.ZeroAddress); // original resolver restored
   });

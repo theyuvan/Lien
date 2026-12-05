@@ -69,6 +69,14 @@ contract LienVault is EIP712, IERC1155Receiver {
 
     address public immutable lender; // Lien's Sepolia operator
     address public signer; // key that signs LoanClosed (may equal lender)
+    /// Lien's record key: the one account allowed to edit `lien.repay` on a locked name (EAC
+    /// per-record role). Usually the fleet hot key, so the vault owner key stays offline.
+    address public recordAgent;
+    mapping(uint256 loanId => address) public repayAgentOf;
+
+    /// The repayment rule on the name: Lien's Hedera account, the split and the share. Customers'
+    /// pay-by-name checks read it; only `recordAgent` may write it while the loan is open.
+    string public constant REPAY_KEY = "lien.repay";
     IVerifiableFactory public immutable factory;
     address public immutable resolverImpl;
 
@@ -108,6 +116,7 @@ contract LienVault is EIP712, IERC1155Receiver {
     ) EIP712("LienVault", "1") {
         lender = _lender;
         signer = _signer;
+        recordAgent = _lender;
         factory = _factory;
         resolverImpl = _resolverImpl;
         for (uint256 i; i < borrowerTextKeys.length; i++) {
@@ -130,6 +139,10 @@ contract LienVault is EIP712, IERC1155Receiver {
 
     function setSigner(address _signer) external onlyLender {
         signer = _signer;
+    }
+
+    function setRecordAgent(address _agent) external onlyLender {
+        recordAgent = _agent;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -219,6 +232,9 @@ contract LienVault is EIP712, IERC1155Receiver {
         IPermissionedResolver r = IPermissionedResolver(lockResolver);
         r.multicall(calls);
         _grantBorrowerRoles(r, l.borrower);
+        // Enhanced Access Control: Lien's record key may edit exactly one record, lien.repay.
+        r.grantSetterRoles(abi.encodeCall(IPermissionedResolver.setText, (hex"00", REPAY_KEY, "")), recordAgent);
+        repayAgentOf[loanId] = recordAgent;
 
         l.lockResolver = lockResolver;
         l.registry.setResolver(l.labelHash, lockResolver);
@@ -329,6 +345,8 @@ contract LienVault is EIP712, IERC1155Receiver {
             IPermissionedResolver r = IPermissionedResolver(l.lockResolver);
             // Revoke the borrower's per-record roles first, then restore the original resolver.
             _revokeBorrowerRoles(r, l.borrower);
+            r.revokeRoles(uint256(keccak256(bytes(REPAY_KEY))), ENSv2Roles.RESOLVER_SET_TEXT, repayAgentOf[loanId]);
+            r.setText(l.dnsName, REPAY_KEY, ""); // the rule ends with the loan
             r.setText(l.dnsName, "lien.status", outcome == Status.Seized ? "seized" : "released");
             l.registry.setResolver(l.labelHash, l.originalResolver);
             // Hand the lock resolver over to whoever gets the name, so its records stay usable.
