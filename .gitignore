@@ -13,8 +13,8 @@ data/
 .impeccable/review/
 .impeccable/mocks/
 .impeccable/questions/
-web/.next/
-web/.env.local
+frontend/.next/
+frontend/.env.local
 
 # AI tooling and design notes: kept locally, never pushed
 .claude/
