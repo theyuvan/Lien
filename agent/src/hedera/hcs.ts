@@ -12,13 +12,19 @@ import { log } from "../log.js";
 
 export type LedgerEntry =
   | { kind: "borrower.registered"; borrower: string; evm: string; hederaAccount: string; split: string; splitEvm: string; at: number }
-  | { kind: "loan.open"; loanId: string; borrower: string; split: string; principal: string; debt: string; shareBps: number; defaultShareBps?: number; dueAt: number; tx: string }
+  | { kind: "loan.open"; loanId: string; borrower: string; split: string; principal: string; debt: string; shareBps: number; defaultShareBps?: number; stepShareBps?: number; dueAt: number; tx: string }
   | { kind: "loan.draw"; loanId: string; amount: string; fee: string; seller: string; ref: string; tx: string }
   | { kind: "repayment"; loanId: string; amount: string; principalPart: string; interestPart: string; debtLeft: string; tx: string }
   | { kind: "loan.closed"; loanId: string; totalRepaid: string; releaseTx?: string }
   | { kind: "loan.default"; loanId: string; debtLeft: string }
-  | { kind: "revenue"; source: "interest" | "lien-pay-fee" | "report"; amount: string; ref: string; payer?: string }
+  | { kind: "revenue"; source: "interest" | "lien-pay-fee" | "report" | "setup-fee" | "pool-fee" | "junior-yield"; amount: string; ref: string; payer?: string }
+  | { kind: "pool.borrow"; loanId: string; amount: string; tx: string }
+  | { kind: "pool.repay"; loanId: string; principal: string; interest: string; fee: string; toJunior: string; toSenior: string; tx: string }
+  | { kind: "pool.writeoff"; loanId: string; principal: string; tx: string }
+  | { kind: "pool"; total: string; junior: string; senior: string; lent: string; utilisationBps: number; queue: number; sharePrice: string }
   | { kind: "cost"; source: "x402-data" | "inference" | "hedera-fees" | "hedera-gas" | "sepolia-gas" | "lien-pay-seller"; amount: string; usd: number; ref: string; note?: string }
+  | { kind: "guardian"; loanId: string; action: "step-up" | "step-down"; shareBps: number; recentDaily: string; baselineDaily: string; tx: string }
+  | { kind: "repay-rule"; loanId: string; name: string; rule: string; tx: string }
   | { kind: "treasury"; usdc: string; hbar: string; utilisation: number; paused: boolean }
   | { kind: "fleet.spawn" | "fleet.regrow" | "fleet.update" | "fleet.prune"; name: string; borrower: string; tier?: string; reason?: string; tx: string };
 
@@ -29,6 +35,9 @@ export type DecisionEntry = {
   verdict: "approve" | "decline" | "pending-owner";
   terms?: { limit: string; rateBps: number; shareBps: number; termDays: number };
   inputs: Record<string, unknown>;
+  /** keccak256 of the full evidence the rules read, and of the policy that judged it (replayable) */
+  inputsHash?: string;
+  policyHash?: string;
   reasons: string[];
   memo?: string;
 };

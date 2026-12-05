@@ -111,28 +111,62 @@ export class Mirror {
     return r.current_rate.cent_equivalent / r.current_rate.hbar_equivalent / 100;
   }
 
-  async topicMessages(topicId: string, opts: { sinceSeq?: number; limit?: number } = {}) {
+  private async rawTopicMessages(topicId: string, opts: { sinceSeq?: number; limit?: number } = {}) {
     const q = new URLSearchParams({ order: "asc", limit: String(opts.limit ?? 100) });
     if (opts.sinceSeq) q.set("sequencenumber", `gt:${opts.sinceSeq}`);
-    const body = await this.get<{ messages: { sequence_number: number; consensus_timestamp: string; message: string }[] }>(
-      `/api/v1/topics/${topicId}/messages?${q.toString()}`,
-    );
-    return body.messages.map((m) => ({ ...m, json: safeJson(Buffer.from(m.message, "base64").toString("utf8")) }));
+    const body = await this.get<{ messages: RawTopicMessage[] }>(`/api/v1/topics/${topicId}/messages?${q.toString()}`);
+    return body.messages;
   }
 
-  /** Every message on a topic, oldest first. */
+  /** One page of a topic, with chunked messages joined (a message split across pages is left out). */
+  async topicMessages(topicId: string, opts: { sinceSeq?: number; limit?: number } = {}) {
+    return joinChunks(await this.rawTopicMessages(topicId, opts));
+  }
+
+  /** Every message on a topic, oldest first, with chunked messages joined. */
   async allTopicMessages(topicId: string) {
-    const out: Awaited<ReturnType<Mirror["topicMessages"]>> = [];
+    const raw: RawTopicMessage[] = [];
     for (let since = 0; ; ) {
-      const page = await this.topicMessages(topicId, { sinceSeq: since, limit: 100 });
-      out.push(...page);
-      if (page.length < 100) return out;
+      const page = await this.rawTopicMessages(topicId, { sinceSeq: since, limit: 100 });
+      raw.push(...page);
+      if (page.length < 100) return joinChunks(raw);
       since = page[page.length - 1].sequence_number;
     }
   }
 }
 
 export class MirrorNotFound extends Error {}
+
+interface RawTopicMessage {
+  sequence_number: number;
+  consensus_timestamp: string;
+  message: string;
+  chunk_info?: { initial_transaction_id: { account_id: string; transaction_valid_start: string; nonce?: number }; number: number; total: number } | null;
+}
+
+/**
+ * HCS splits a message over 1 KB into chunks. Joins them into one message that carries the last
+ * chunk's sequence number and timestamp (the moment the whole message was on the topic).
+ */
+export function joinChunks(raw: RawTopicMessage[]) {
+  const pending = new Map<string, Buffer[]>();
+  const out: (Omit<RawTopicMessage, "chunk_info"> & { json: unknown })[] = [];
+  for (const m of raw) {
+    const ci = m.chunk_info;
+    let bytes = Buffer.from(m.message, "base64");
+    if (ci && ci.total > 1) {
+      const key = `${ci.initial_transaction_id.account_id}@${ci.initial_transaction_id.transaction_valid_start}/${ci.initial_transaction_id.nonce ?? 0}`;
+      const parts = pending.get(key) ?? [];
+      parts[ci.number - 1] = bytes;
+      pending.set(key, parts);
+      if (parts.filter(Boolean).length < ci.total) continue;
+      pending.delete(key);
+      bytes = Buffer.concat(parts);
+    }
+    out.push({ sequence_number: m.sequence_number, consensus_timestamp: m.consensus_timestamp, message: bytes.toString("base64"), json: safeJson(bytes.toString("utf8")) });
+  }
+  return out;
+}
 
 function safeJson(s: string): unknown {
   try {
