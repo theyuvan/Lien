@@ -19,13 +19,17 @@ contracts/            Solidity (Hardhat)
   LienSplit.sol         borrower's payment address on Hedera; splits USDC between Lien and borrower
   LienSplitFactory.sol  one split per borrower, deployed by Lien
   LienVault.sol         holds the borrower's ENSv2 name on Sepolia while a loan is open
+  LienPool.sol          two-layer USDC pool on Hedera: Lien's first-loss junior capital + lender agents' senior deposits
+  LienLiveResolver.sol  CCIP-Read resolver for loan.lien.eth and pool.lien.eth (live from Hedera)
+packages/pay-by-name/ npm package: refuse an x402 payment whose payTo isn't where the seller's ENS name commits
 agent/                the Lien agent (TypeScript, Node 22)
   src/underwriting/     self-funding detection, revenue stats, terms, score, LLM credit memo
   src/hedera/           mirror node, HCS ledger, split client, Hedera Agent Kit with policies
   src/ens/              ENSv2 records (ENSIP-11/25/26/28/31), vault client, lien.eth identity
   src/server/           HTTP API (x402 paywall, owner console) and MCP server
-  src/keeper.ts         collection loop
-  scripts/              setup scripts, borrower CLI, demo actors (shop, customer, cheater)
+  src/keeper.ts         collection, guardian and pool settlement loop
+  src/server/ccip.ts    CCIP-Read gateway for <borrower>.loan.lien.eth and pool.lien.eth
+  scripts/              setup scripts, borrower CLI, demo actors (shop, customer, cheater), lien-verify
 deployments/          addresses written by the deploy/setup scripts
 ```
 
@@ -62,8 +66,15 @@ accept_offer(signature) ─────────────► Agent Kit all
 - `drawDebt` (Lien Pay) also needs a borrower signature, with a nonce.
 - After the due date the share switches to the default share automatically.
 - With no debt, everything passes straight to the borrower, so routing income through the split costs an honest agent nothing.
+- Guardian step-up: the signed terms include a `stepShareBps` between the normal and the default share. `stepUp()`/`stepDown()` (lender only) switch between the two shares the borrower agreed to; Lien chooses when, never how much.
 
 **LienVault (Sepolia, ENSv2).** ENSv2 resolver roles are not scoped per name (a resolver belongs to one account), so the borrower's own resolver would still let it rewrite the address. When a name arrives, the vault deploys a fresh `PermissionedResolver` through the ENSv2 `VerifiableFactory`, writes the Hedera address (ENSIP-11, coin types for chains 296 and 295) and `payment-preference` (ENSIP-31), and points the name at it. The borrower gets text, contenthash, ABI and interface roles. It never gets address, data or link roles; link could alias the name around the lock. Borrower passthroughs let it set other data records (for example ENSIP-28 `accounts[...]`) and other chains' addresses, refusing the protected ones.
+
+**Repayment rule on the name.** While a loan is open the vault grants Lien's record key (the fleet hot key) a per-record role on exactly one text record, `lien.repay`: JSON with Lien's Hedera account, the split (`payTo`) and the current share. The borrower can't edit it and Lien can't edit anything else; the vault clears it and revokes the role on release.
+
+**LienPool (Hedera EVM).** Lender agents deposit USDC and get `lsUSDC` shares (senior layer); Lien's own capital is the junior layer and takes losses first. Lien keeps `feeBps` (20%) of interest as revenue; the junior layer also earns `juniorPremiumBps` of the senior layer's interest for its first-loss protection. On chain: at most 80% of the pool lent, at most 25% in one loan, no new lending while junior is under 10%, withdrawals paid from unlent cash or queued and paid as repayments arrive (`processQueue`, callable by anyone), parameter changes delayed 1 day, booked assets plus virtual and dead shares against the ERC-4626 inflation attack, and borrowers blocked from depositing. Lien funds loans through its operator account because each split pays a fixed lender; the pool's on-chain limits bound what that key can do.
+
+**LienLiveResolver (Sepolia).** ENSIP-10 wildcard resolver that answers through CCIP-Read (EIP-3668) from Lien's gateway, signed with Lien's Sepolia key: `<borrower>.loan.lien.eth` resolves its live debt, share, due date, status, guardian state and split; `pool.lien.eth` resolves the pool's size, utilisation, fee, APY estimate and MCP endpoint (ENSIP-26). Nothing is written on Sepolia when a loan changes.
 
 Exits: `release` with Lien's EIP-712 `LoanClosed` signature (anyone can submit it), `reclaimUnfunded` if Lien locked the name but never funded the loan, and `seize` by the lender only after `dueAt + grace` on a funded loan.
 
@@ -80,7 +91,9 @@ Trust assumption, stated openly: Lien relays Hedera loan state to Sepolia by sig
 7. **Human in the loop.** Loans above `APPROVAL_LIMIT_USDC` wait in the owner console (`/owner/queue`). The owner can freeze all lending.
 8. **Hard guardrails in Hedera Agent Kit policies.** Every outgoing USDC allowance or transfer goes through Agent Kit tools with a `LoanCapPolicy` (no single move above `MAX_LOAN_USDC`) and a `FreezePolicy`, plus the kit's `HcsAuditTrailHook`.
 9. **Adaptive treasury.** Below the USDC or HBAR floor, new loans pause and utilisation pushes rates up; lending resumes as repayments arrive.
-10. **Audit trail.** Every decision, with its inputs and reasons, goes to the HCS decisions topic.
+10. **Audit trail.** Every decision, with its inputs and reasons, goes to the HCS decisions topic, with `inputsHash` (keccak256 of the evidence) and `policyHash` (of the policy that judged it).
+11. **Guardian mode.** After lending, the keeper compares the split's last `GUARDIAN_WINDOW_DAYS` of income with the daily income the loan was based on. Below `GUARDIAN_DROP` of it, the split steps up to the pre-signed share and Lien Pay draws pause; when income recovers it steps back down. Each change goes to HCS.
+12. **Sybil and wash-lending stops.** First loans are capped at `FIRST_LOAN_MAX_USDC`; `MIN_HISTORY_DAYS` of clean revenue can be required; with the pool on, a borrower whose own account, ENSIP-28 accounts or funders hold pool shares is declined, and borrowers are blocked from depositing.
 
 Every number is a starting value in `.env`, to tune on testnet.
 
@@ -91,12 +104,18 @@ Every number is a starting value in `.env`, to tune on testnet.
 | Interest | Each repayment is split pro rata into principal and income; the income part is booked as revenue |
 | Lien Pay fees | `LIEN_PAY_FEE_BPS` on every seller payment Lien makes for a borrower, repaid through the split |
 | Credit reports | `GET /score/<name>/report`, sold over x402 for `REPORT_PRICE_USDC` |
+| Setup fee | `SETUP_FEE_USDC` on a borrower's first loan, paying back the gas for its split |
+| Pool fee and junior yield | With the pool: Lien's `feeBps` of interest plus what its junior capital earns. Senior interest belongs to lenders and is never booked as revenue |
 
 | Cost | Source |
 | --- | --- |
 | Inference | LLM memo per application, booked at token cost (`LLM_*_USD_PER_MTOK`) |
 | Paid data | `PAID_INPUT_URL`: an x402 seller (for example another team's risk check) Lien pays per application |
-| Network fees | Hourly sum of `charged_tx_fee` on Lien's transactions, converted at the mirror node HBAR rate |
+| Network fees | Hourly: `charged_tx_fee` on transactions Lien submits, plus the EVM gas debited from Lien's account on relay-submitted contract calls (`hedera-gas`), at the mirror node HBAR rate |
+
+To keep fees below income, gas limits sit about 25% above measured use (Hedera bills at least 80% of the limit), and the keeper only pays for `distribute()` on a split with an open loan, once `MIN_DISTRIBUTE_USDC` has arrived, the payment would clear the debt, the loan is overdue, or `DISTRIBUTE_MAX_WAIT_SEC` has passed. With no loan, the borrower sweeps its own split (`npm run borrower -- sweep`).
+
+`npm run verify` (lien-verify) replays both HCS topics from the mirror node without keys or Lien's server, recomputes the books, and checks every repayment against its `Distributed` event, every opening against `LoanOpened` and a prior approve decision, every closed loan against the vault on Sepolia, and each split's live state against the ledger.
 
 Revenue comes from borrowers, which are other agents, and from report buyers. Every line is posted to the HCS ledger topic (viewable on HashScan) and mirrored locally for `GET /books`. Defaults are limited by small caps tied to visible revenue, a default share that rises after the due date, and the name lock.
 
@@ -106,6 +125,8 @@ Revenue comes from borrowers, which are other agents, and from report buyers. Ev
 - Borrowers' names are the collateral: Enhanced Access Control delegates only safe record roles to the borrower while the vault keeps the payment address.
 - ENSIP-28 `accounts[296]` with consent signatures (verified against the spec's EIP-712 `Consent` type) widen the self-funding check to every account the borrower says it operates.
 - Credit tiers are published as `lien.tier` text records on `<borrower>.lien.eth`, an agent subtree under a `UserRegistry` subregistry.
+- `lien.repay` on a locked name carries the repayment rule; `@lien/pay-by-name` (and the `check_pay_to` MCP tool, and Lien Pay with `sellerName`) refuse to pay a seller anywhere but the address its name commits to.
+- `<borrower>.loan.lien.eth` and `pool.lien.eth` resolve live state through CCIP-Read.
 
 ## Setup
 
@@ -118,6 +139,8 @@ npm test                        # unit tests (mocks)
 npm run test:fork               # vault against live ENSv2 on a Sepolia fork
 npm run deploy:hedera           # LienSplitFactory  -> deployments/hederaTestnet.json
 npm run deploy:sepolia          # LienVault         -> deployments/sepolia.json
+JUNIOR_USDC=20 npm run deploy:pool   # optional: LienPool + junior capital -> deployments/hederaTestnet.json
+PUBLIC_URL=https://<agent> npm run deploy:live  # optional: LienLiveResolver -> deployments/sepolia.json
 
 cd ../agent && npm install
 npm test
@@ -125,6 +148,8 @@ npm run setup:topics            # HCS ledger + decisions topics -> deployments/h
 npm run setup:erc8004           # ERC-8004 agent id            -> deployments/erc8004.json
 npm run setup:identity          # lien.eth resolver, records, subregistry
 npm run setup:fleet             # <borrower>.lien.eth fleet: hot key, fleet resolver, per-record roles
+npm run setup:live              # optional: loan.lien.eth and pool.lien.eth -> LienLiveResolver
+npm run verify                  # lien-verify: replay and check the public books
 npm start                       # API + MCP on :8402, keeper loop
 ```
 
