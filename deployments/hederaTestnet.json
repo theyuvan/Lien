@@ -3,6 +3,14 @@
   "lender": "0x8D582459C80cE1c5a4C19646F40114d7e7467101",
   "usdcTokenId": "0.0.429274",
   "usdcEvm": "0x0000000000000000000000000000000000068cda",
-  "splitFactory": "0x93EDa637148d573df67b9971A9Aac227a33AF405",
-  "deployedAt": "2026-12-04T10:45:42.160Z"
+  "splitFactory": "0xF466568972768687fBd85C9887247c0FAB78D4af",
+  "deployedAt": "2026-12-04T15:47:45.315Z",
+  "pool": "0x8B254D79f8bBaB1c8C648Fe978Dbd8A69fe0b03C",
+  "poolParams": {
+    "feeBps": 2000,
+    "juniorPremiumBps": 2000,
+    "maxUtilBps": 8000,
+    "maxLoanBps": 2500,
+    "minJuniorBps": 1000
+  }
 }

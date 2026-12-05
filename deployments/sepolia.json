@@ -2,7 +2,8 @@
   "chainId": 11155111,
   "lender": "0x8D582459C80cE1c5a4C19646F40114d7e7467101",
   "signer": "0x8D582459C80cE1c5a4C19646F40114d7e7467101",
-  "vault": "0x14Ea011fafcB97f65Dc2D2E9320315e080959762",
+  "recordAgent": "0x1cc85C5c93F90AB5c0c06CaE9dd98832b27DD002",
+  "vault": "0x4101ABE62E1c42DC01C11384F1B25c6B1F32560f",
   "borrowerTextKeys": [
     "agent-context",
     "agent-endpoint[mcp]",
@@ -15,5 +16,5 @@
   "ethRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
   "verifiableFactory": "0xDa70306C98E97eCe36F997a21368e53298572991",
   "resolverImpl": "0x115eb53F0c60696633855F90b138178Fb40b2b2C",
-  "deployedAt": "2026-12-04T11:43:03.325Z"
+  "deployedAt": "2026-12-04T15:48:39.632Z"
 }
