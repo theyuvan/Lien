@@ -165,3 +165,16 @@ describe("encodings", () => {
     expect(fmtUsdc(5_500_000n)).toBe("5.5");
   });
 });
+
+describe("EIP-712 terms match LienSplit", () => {
+  it("builds the same Terms type string as the contract's TERMS_TYPEHASH", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { termsTypedData } = await import("../src/hedera/split.js");
+    const sol = fs.readFileSync(path.resolve(__dirname, "../../contracts/contracts/LienSplit.sol"), "utf8");
+    const onChain = sol.match(/"(Terms\([^"]+\))"/)![1];
+    const t = termsTypedData("0x0000000000000000000000000000000000000001", { loanId: 1n, principal: 1n, debt: 1n, shareBps: 1, stepShareBps: 1, defaultShareBps: 1, dueAt: 1n, deadline: 1n });
+    const local = `Terms(${t.types.Terms.map((f) => `${f.type} ${f.name}`).join(",")})`;
+    expect(local).toBe(onChain);
+  }, 60_000);
+});

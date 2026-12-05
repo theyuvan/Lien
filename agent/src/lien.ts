@@ -6,6 +6,7 @@ import { Books } from "./books.js";
 import { hcs } from "./hedera/hcs.js";
 import { SplitService, termsTypedData, drawTypedData } from "./hedera/split.js";
 import { LienKit } from "./hedera/agentKit.js";
+import { PoolService, seniorApy } from "./hedera/pool.js";
 import { Mirror } from "./hedera/mirror.js";
 import { VaultService } from "./ens/vault.js";
 import { EnsRecords } from "./ens/records.js";
@@ -20,6 +21,7 @@ import { lienPayingFetch, quote, usdcRequirement, settlementOf } from "./x402/cl
 import { erc7930, entityToEvm } from "./util/ids.js";
 import { usdc, fmtUsdc } from "./util/units.js";
 import { log } from "./log.js";
+import { checkPayTo } from "../../packages/pay-by-name/src/index.js";
 
 export class LienError extends Error {
   constructor(message: string, readonly status = 400) {
@@ -54,12 +56,14 @@ export class Lien {
   readonly vault = new VaultService();
   readonly ens = new EnsRecords();
   readonly treasury: TreasuryService;
+  /** Lien Pool, when deployed: loans are funded from it instead of Lien's own account. */
+  readonly pool = PoolService.fromConfig();
   readonly kit: LienKit;
   private mirror = new Mirror();
 
   constructor(readonly store: Store) {
     this.books = new Books(store);
-    this.treasury = new TreasuryService(store);
+    this.treasury = new TreasuryService(store, this.pool);
     this.kit = new LienKit(() => store.frozen);
   }
 
@@ -162,6 +166,19 @@ export class Lien {
     }
     if (profile.ownedAccounts.rejected.length) nameChecks.push(`ENSIP-28 accounts without valid consent ignored: ${profile.ownedAccounts.rejected.join(", ")}`);
 
+    // Hard stops, checked before any terms: too little history (sybil names), or lending to itself
+    // through the pool (the borrower, its ENSIP-28 accounts or its funders hold pool shares).
+    const hardStops: string[] = [];
+    const cleanTs = payments.filter((p) => funding.clean.has(p.payer)).map((p) => p.ts);
+    const spanDays = cleanTs.length ? (Math.max(...cleanTs) - Math.min(...cleanTs)) / 86400 : 0;
+    if (c.MIN_HISTORY_DAYS > 0 && spanDays < c.MIN_HISTORY_DAYS) hardStops.push(`clean revenue spans ${spanDays.toFixed(1)} days; Lien needs ${c.MIN_HISTORY_DAYS}`);
+    if (this.pool) {
+      const funderEvms = await Promise.all(funding.borrowerFunders.map((id) => this.mirror.accountOrNull(id).then((a) => a?.evm_address ?? null).catch(() => null)));
+      const linked = [b.evm, ...profile.ownedAccounts.verified, ...funderEvms.filter((x): x is string => !!x)].map((a) => getAddress(a));
+      const held = await this.pool.sharesHeldBy([...new Set(linked)]);
+      if (held.length) hardStops.push(`wash lending: ${held.map((h) => h.address).join(", ")} (the borrower or an account linked to it) holds Lien Pool shares`);
+    }
+
     const evidence = {
       applicant: b.ens_name,
       revenue: { r7: stats.r7, payers: stats.payers, hhi: stats.hhi, cv: stats.cv, daily: stats.daily, excludedSelfFunded: stats.excluded },
@@ -179,7 +196,11 @@ export class Lien {
     };
 
     // Rules first, then the LLM may only tighten.
-    const rules = ruleTerms(stats, treasury, policyFromConfig(), hist.tier);
+    // A first loan is small whatever the revenue says, so fresh names can't take much and vanish.
+    const policy = policyFromConfig();
+    const firstLoan = !this.store.loansFor(b.evm).some((l) => l.opened_at !== null);
+    if (firstLoan && usdc(c.FIRST_LOAN_MAX_USDC) < policy.maxLoan) policy.maxLoan = usdc(c.FIRST_LOAN_MAX_USDC);
+    const rules = hardStops.length ? { ok: false as const, reasons: hardStops } : ruleTerms(stats, treasury, policy, hist.tier);
     let reasons = [...rules.reasons, ...flags.slice(0, 5), ...nameChecks];
     let terms: Terms | undefined;
     let memoText: string | undefined;
@@ -196,7 +217,7 @@ export class Lien {
         if (llm.memo.verdict === "decline") {
           reasons.push("LLM declined");
         } else {
-          terms = stricter(rules.terms, memoLimits(llm.memo), policyFromConfig());
+          terms = stricter(rules.terms, memoLimits(llm.memo), policy);
           verdict = terms.principal > usdc(c.APPROVAL_LIMIT_USDC) ? "pending-owner" : "approve";
           if (terms.principal < 100_000n) {
             verdict = "decline";
@@ -215,6 +236,8 @@ export class Lien {
       verdict,
       terms: terms && { limit: terms.principal.toString(), rateBps: terms.rateBps, shareBps: terms.shareBps, termDays: terms.termDays },
       inputs: jsonSafe({ r7: stats.r7, payers: stats.payers, hhi: stats.hhi, cv: stats.cv, flagged: flags.length, tier: hist.tier, utilisation: treasury.utilisation }),
+      inputsHash: keccak256(toBytes(JSON.stringify(jsonSafe(evidence)))),
+      policyHash: keccak256(toBytes(JSON.stringify(jsonSafe(policy)))),
       reasons: reasons.slice(0, 12),
       memo: memoText,
     }).catch((e) => {
@@ -281,9 +304,17 @@ export class Lien {
     // First loan only: a setup fee that pays back the gas Lien spent deploying this borrower's split.
     const firstLoan = !this.store.loansFor(b.evm).some((l) => l.opened_at !== null);
     const setupFee = firstLoan ? usdc(c.SETUP_FEE_USDC) : 0n;
-    terms.interest += setupFee;
-    terms.debt += setupFee;
+    if (setupFee > 0n) {
+      // the share was sized to clear the debt in the target days: resize it for the larger debt
+      const before = terms.debt;
+      terms.interest += setupFee;
+      terms.debt += setupFee;
+      terms.shareBps = Math.min(terms.defaultShareBps, Math.ceil((terms.shareBps * Number(terms.debt)) / Number(before)));
+    }
+    // Guardian step-up the borrower signs for now: used only if its income drops mid-loan.
+    const stepShareBps = Math.min(terms.defaultShareBps, Math.max(terms.shareBps, Math.round(terms.shareBps * c.GUARDIAN_STEP_FACTOR)));
     const loanId = this.store.nextLoanId();
+    this.store.set(`setup-fee:${loanId}`, setupFee.toString());
     const dueAt = now() + Math.floor(terms.termDays * 86400);
     const deadline = now() + 6 * 3600; // borrower has 6h to lock the name and sign
     const fundBy = deadline + 3600;
@@ -312,6 +343,8 @@ export class Lien {
       debt: terms.debt.toString(),
       share_bps: terms.shareBps,
       default_share_bps: terms.defaultShareBps,
+      step_share_bps: stepShareBps,
+      guardian: "ok",
       due_at: dueAt,
       deadline,
       status: "awaiting-lock",
@@ -330,6 +363,7 @@ export class Lien {
       principal: terms.principal,
       debt: terms.debt,
       shareBps: terms.shareBps,
+      stepShareBps,
       defaultShareBps: terms.defaultShareBps,
       dueAt: BigInt(dueAt),
       deadline: BigInt(deadline),
@@ -341,6 +375,7 @@ export class Lien {
       setupFeeUsdc: fmtUsdc(setupFee),
       repayUsdc: fmtUsdc(terms.debt),
       shareOfEachPayment: `${terms.shareBps / 100}%`,
+      shareIfIncomeDrops: `${stepShareBps / 100}% (guardian step-up, only while your income is below half of what this loan was based on)`,
       shareAfterDueDate: `${terms.defaultShareBps / 100}%`,
       dueAt,
       offerExpiresAt: deadline,
@@ -368,6 +403,7 @@ export class Lien {
       principal: BigInt(loan.principal),
       debt: BigInt(loan.debt),
       shareBps: loan.share_bps,
+      stepShareBps: loan.step_share_bps,
       defaultShareBps: loan.default_share_bps,
       dueAt: BigInt(loan.due_at),
       deadline: BigInt(loan.deadline),
@@ -389,11 +425,22 @@ export class Lien {
     if (pending > 0n) await this.splits.distribute(getAddress(loan.split_evm));
 
     // Money moves through Agent Kit (policy-capped allowance), then the split opens atomically.
+    if (this.pool) {
+      // Pool-funded: draw the principal from the pool into Lien's account first (the pool enforces
+      // its utilisation, per-loan and junior-layer limits on chain).
+      const poolTx = await this.pool.borrow(loan.loan_id, BigInt(loan.principal));
+      await this.books.post({ kind: "pool.borrow", loanId: loan.loan_id, amount: loan.principal, tx: poolTx });
+    }
     await this.kit.approveLoanAllowance(loan.split_contract_id, BigInt(loan.principal), `Lien loan ${loan.loan_id}`);
     const tx = await this.splits.openLoan(getAddress(loan.split_evm), typed.message, input.termsSignature);
     await this.vault.markFunded(loanId);
 
     this.store.setLoan(loan.loan_id, { status: "open", opened_at: now() });
+    if (this.pool) {
+      // While it borrows, the borrower and its ENSIP-28 accounts can't deposit into the pool.
+      const ev = JSON.parse(app.evidence_json) as { ens?: { ensip28Accounts?: string[] } };
+      void this.pool.block([getAddress(loan.borrower_evm), ...(ev.ens?.ensip28Accounts ?? []).map((a) => getAddress(a))]);
+    }
     this.store.setApplication(app.id, { status: "accepted" });
     await this.books.post({
       kind: "loan.open",
@@ -404,6 +451,7 @@ export class Lien {
       debt: loan.debt,
       shareBps: loan.share_bps,
       defaultShareBps: loan.default_share_bps,
+      stepShareBps: loan.step_share_bps,
       dueAt: loan.due_at,
       tx,
     });
@@ -432,17 +480,29 @@ export class Lien {
   // 4. Lien Pay: Lien pays an x402 seller, the borrower's debt grows by price + fee
   // ---------------------------------------------------------------------------------------------
 
-  async quotePayment(input: { ensName: string; url: string; method?: string; body?: string; headers?: Record<string, string> }) {
+  /** Pay-by-name check other agents can call before paying a seller they know by ENS name. */
+  async checkPayTo(input: { name: string; payTo: string }) {
+    const c = config();
+    return checkPayTo(input.name, input.payTo, { ensRpcUrl: c.SEPOLIA_RPC_URL, universalResolver: c.ENS_UNIVERSAL_RESOLVER as Address, mirrorUrl: c.MIRROR_NODE_URL, hederaChainId: HEDERA_CHAIN_ID() });
+  }
+
+  async quotePayment(input: { ensName: string; url: string; method?: string; body?: string; headers?: Record<string, string>; sellerName?: string }) {
     const c = config();
     const b = this.store.borrowerByName(input.ensName);
     if (!b) throw new LienError("unknown borrower", 404);
     const loan = this.store.loansFor(b.evm).find((l) => l.status === "open");
     if (!loan) throw new LienError("Lien Pay needs an open loan (it extends that loan's debt)", 409);
+    if (loan.guardian === "watch") throw new LienError("Lien Pay is paused for this loan while your income is below what it was underwritten on (guardian)", 402);
     const method = (input.method ?? "GET").toUpperCase();
     const q = await quote(input.url, { method, body: input.body, headers: input.headers });
     if (q.status !== 402) throw new LienError(`seller did not ask for payment (HTTP ${q.status})`);
     const req = usdcRequirement(q.requirements);
     if (!req) throw new LienError("seller does not accept USDC on Hedera");
+    // Lien honours other lenders' liens too: paying a named seller anywhere but where its name commits is refused.
+    if (input.sellerName) {
+      const r = await this.checkPayTo({ name: input.sellerName, payTo: req.payTo });
+      if (!r.ok) throw new LienError(`pay-by-name: ${r.reason}`, 409);
+    }
     const amount = BigInt(req.amount);
     const fee = (amount * BigInt(c.LIEN_PAY_FEE_BPS) + 9_999n) / 10_000n;
     // Lien Pay line: total draws may not exceed the loan's principal.
@@ -521,6 +581,71 @@ export class Lien {
     return { quoteId: q.id, sellerStatus: res.status, settlement: settled, drawTx, debtAddedUsdc: fmtUsdc(amount + fee), response: body };
   }
 
+  /**
+   * The repayment rule written on the borrower's name as `lien.repay` while the loan is open.
+   * Pay-by-name clients read it and refuse to pay anywhere but `payTo`.
+   */
+  repayRule(loan: LoanRow): string {
+    const share = now() > loan.due_at ? loan.default_share_bps : loan.guardian === "watch" ? loan.step_share_bps : loan.share_bps;
+    return JSON.stringify({
+      v: 1,
+      lender: config().LIEN_ACCOUNT_ID,
+      payTo: loan.split_contract_id,
+      payToEvm: loan.split_evm.toLowerCase(),
+      shareBps: share,
+      loan: loan.loan_id,
+      due: loan.due_at,
+      status: `${config().PUBLIC_URL}/status/${loan.ens_name}`,
+    });
+  }
+
+  /** Lien Pool for lender agents: what it holds, how much is lent, the fee and how to deposit. */
+  async poolInfo() {
+    const c = config();
+    if (!this.pool) return { enabled: false, note: "Lien lends from its own account; the pool is not deployed yet." };
+    const p = await this.pool.state();
+    const senior30d = seniorInterestLog(this.store).reduce((s, x) => s + BigInt(x.amount), 0n);
+    return {
+      enabled: true,
+      pool: p.address,
+      network: c.HEDERA_NETWORK,
+      asset: c.USDC_TOKEN_ID,
+      totalUsdc: fmtUsdc(p.totalAssets),
+      juniorUsdc: fmtUsdc(p.junior),
+      seniorUsdc: fmtUsdc(p.senior),
+      lentUsdc: fmtUsdc(p.lent),
+      idleUsdc: fmtUsdc(p.idle),
+      utilisation: `${p.utilisationBps / 100}%`,
+      lienFee: `${p.feeBps / 100}% of interest`,
+      juniorPremium: `${p.juniorPremiumBps / 100}% of senior interest goes to the first-loss layer`,
+      limits: { maxUtilisation: `${p.maxUtilBps / 100}%`, maxPerLoan: `${p.maxLoanBps / 100}%`, minJunior: `${p.minJuniorBps / 100}%` },
+      seniorSharePriceUsdc: fmtUsdc(p.sharePrice),
+      seniorApyEstimate: `${(seniorApy(p, senior30d) * 100).toFixed(2)}% (last 30 days of interest, annualised; not a promise)`,
+      seniorLossesUsdc: fmtUsdc(p.seniorLosses),
+      withdrawalsQueued: p.queue,
+      senior30dInterestUsdc: fmtUsdc(senior30d),
+      howToDeposit: [
+        `Approve the pool ${p.address} for USDC (${c.USDC_TOKEN_ID}) from your Hedera ECDSA account.`,
+        "Call deposit(assets, receiver): you get lsUSDC shares; your money is the senior layer, behind Lien's first-loss capital.",
+        "requestWithdraw(shares) pays at once from unlent cash, otherwise queues and is paid as loans repay.",
+        "Accounts that borrow from Lien (or are linked to a borrower) can't deposit.",
+      ],
+    };
+  }
+
+  /** Owner: write off a defaulted loan's unpaid principal in the pool (junior layer absorbs it first). */
+  async writeOff(loanId: string) {
+    const loan = this.store.loan(loanId);
+    if (!loan) throw new LienError("no loan", 404);
+    if (!this.pool) throw new LienError("no pool: losses stay on Lien's own books", 409);
+    const owed = BigInt(loan.principal) - (BigInt(loan.repaid_total) * BigInt(loan.principal)) / (BigInt(loan.debt) + BigInt(loan.drawn_total) || 1n);
+    if (owed <= 0n) throw new LienError("nothing left to write off", 409);
+    const tx = await this.pool.writeOff(loanId, owed);
+    this.store.setLoan(loanId, { status: "defaulted" });
+    await this.books.post({ kind: "pool.writeoff", loanId, principal: owed.toString(), tx });
+    return { loanId, writtenOffUsdc: fmtUsdc(owed), tx };
+  }
+
   // ---------------------------------------------------------------------------------------------
   // 5. Status and score
   // ---------------------------------------------------------------------------------------------
@@ -544,6 +669,8 @@ export class Lien {
       debtLeftUsdc: fmtUsdc(split.debt),
       repaidUsdc: fmtUsdc(split.totalRepaid),
       currentShare: `${(split.debt === 0n ? 0 : now() > split.dueAt ? split.defaultShareBps : split.shareBps) / 100}%`,
+      guardian: loan.guardian,
+      stepShare: `${loan.step_share_bps / 100}%`,
       dueAt: loan.due_at,
       overdue: split.debt > 0n && now() > split.dueAt,
       waitingToSplitUsdc: fmtUsdc(pending),
@@ -579,6 +706,17 @@ export class Lien {
       .map((a) => ({ id: a.id, status: a.status, at: a.created_at, reasons: JSON.parse(a.reasons_json) as string[] }));
     return { ...this.score(ensName), hederaAccount: b.hedera_account, payTo: b.split_contract_id, since: b.created_at, loans, applications: apps, ledgerTopic: config().HCS_LEDGER_TOPIC, decisionsTopic: config().HCS_DECISIONS_TOPIC };
   }
+}
+
+/** Interest paid to the pool's senior layer over the last 30 days (kept in the kv cache). */
+export function seniorInterestLog(store: Store, add?: bigint): { ts: number; amount: string }[] {
+  const since = now() - 30 * 86400;
+  const log30 = (JSON.parse(store.get("pool-senior-log") ?? "[]") as { ts: number; amount: string }[]).filter((x) => x.ts >= since);
+  if (add !== undefined && add > 0n) {
+    log30.push({ ts: now(), amount: add.toString() });
+    store.set("pool-senior-log", JSON.stringify(log30));
+  }
+  return log30;
 }
 
 function ignoreFunders(): string[] {

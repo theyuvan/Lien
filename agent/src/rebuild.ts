@@ -42,6 +42,8 @@ export async function rebuildFromHcs(store: Store): Promise<boolean> {
           debt: e.debt,
           share_bps: e.shareBps,
           default_share_bps: e.defaultShareBps ?? config().DEFAULT_SHARE_BPS,
+          step_share_bps: e.stepShareBps ?? e.shareBps,
+          guardian: "ok",
           due_at: e.dueAt,
           deadline: e.dueAt,
           status: "open",

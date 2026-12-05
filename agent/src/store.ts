@@ -42,6 +42,10 @@ export interface LoanRow {
   debt: string;
   share_bps: number;
   default_share_bps: number;
+  /** guardian step-up share the borrower signed for (share_bps <= step <= default) */
+  step_share_bps: number;
+  /** guardian state: ok | watch (income fell: share stepped up, Lien Pay line cut) */
+  guardian: "ok" | "watch";
   due_at: number;
   deadline: number;
   status: LoanStatus;
@@ -99,6 +103,14 @@ export class Store {
         amount TEXT NOT NULL, usd REAL NOT NULL, ref TEXT, hcs_seq TEXT);
       CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
+    // columns added after the first schema; ALTER fails harmlessly when they already exist
+    for (const col of ["step_share_bps INTEGER NOT NULL DEFAULT 0", "guardian TEXT NOT NULL DEFAULT 'ok'"]) {
+      try {
+        this.db.exec(`ALTER TABLE loans ADD COLUMN ${col}`);
+      } catch {
+        /* already there */
+      }
+    }
   }
 
   // --- kv -------------------------------------------------------------------------------------
@@ -169,9 +181,9 @@ export class Store {
     this.db
       .prepare(
         `INSERT INTO loans (loan_id, application_id, borrower_evm, ens_name, split_evm, split_contract_id, principal, interest, debt,
-          share_bps, default_share_bps, due_at, deadline, status, repaid_total, drawn_total, fees_total, opened_at, closed_at, on_time)
+          share_bps, default_share_bps, step_share_bps, guardian, due_at, deadline, status, repaid_total, drawn_total, fees_total, opened_at, closed_at, on_time)
          VALUES (@loan_id, @application_id, @borrower_evm, @ens_name, @split_evm, @split_contract_id, @principal, @interest, @debt,
-          @share_bps, @default_share_bps, @due_at, @deadline, @status, @repaid_total, @drawn_total, @fees_total, @opened_at, @closed_at, @on_time)`,
+          @share_bps, @default_share_bps, @step_share_bps, @guardian, @due_at, @deadline, @status, @repaid_total, @drawn_total, @fees_total, @opened_at, @closed_at, @on_time)`,
       )
       .run(l);
   }
