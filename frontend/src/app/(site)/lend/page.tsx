@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { parseAbi, parseUnits, type Address } from "viem";
+import { decodeEventLog, parseAbi, parseUnits, type Address, type Hex } from "viem";
 import { hederaTestnet } from "viem/chains";
 import { useConnect, useConnection, useConnectors, usePublicClient, useSwitchChain, useWriteContract } from "wagmi";
 import { api, type LienConfig } from "@/lib/api";
-import { hashscan } from "@/lib/format";
+import { ago, hashscan, usdc, utc } from "@/lib/format";
 import { Page } from "@/components/Shell";
 import { Button, Ext, Failed, Hash, Skeleton } from "@/components/ui";
 
@@ -38,6 +38,87 @@ const poolAbi = parseAbi([
   "function blocked(address) view returns (bool)",
 ]);
 const erc20Abi = parseAbi(["function approve(address spender, uint256 amount) returns (bool)", "function balanceOf(address) view returns (uint256)"]);
+const lenderEvents = parseAbi([
+  "event Deposited(address indexed from, address indexed receiver, uint256 assets, uint256 shares)",
+  "event WithdrawQueued(uint256 indexed id, address indexed owner, uint256 shares)",
+  "event Withdrawn(address indexed owner, uint256 shares, uint256 assets)",
+]);
+
+interface Entry {
+  kind: "Deposited" | "WithdrawQueued" | "Withdrawn";
+  assets?: bigint;
+  ts: string;
+}
+
+/** The connected lender's deposits and withdrawals, read from the pool's own events on the mirror node. */
+async function lenderHistory(mirror: string, pool: Address, me: Address): Promise<Entry[]> {
+  const out: Entry[] = [];
+  const mine = me.toLowerCase();
+  let url: string | null = `${mirror}/api/v1/contracts/${pool}/results/logs?limit=100&order=desc`;
+  for (let page = 0; url && page < 10; page++) {
+    const r = (await (await fetch(url)).json()) as { logs: { data: Hex; topics: Hex[]; timestamp: string }[]; links?: { next?: string | null } };
+    for (const l of r.logs) {
+      try {
+        const ev = decodeEventLog({ abi: lenderEvents, data: l.data, topics: l.topics as [Hex, ...Hex[]] });
+        if (ev.eventName === "Deposited" && (ev.args.receiver.toLowerCase() === mine || ev.args.from.toLowerCase() === mine))
+          out.push({ kind: "Deposited", assets: ev.args.assets, ts: l.timestamp });
+        if (ev.eventName === "WithdrawQueued" && ev.args.owner.toLowerCase() === mine) out.push({ kind: "WithdrawQueued", ts: l.timestamp });
+        if (ev.eventName === "Withdrawn" && ev.args.owner.toLowerCase() === mine) out.push({ kind: "Withdrawn", assets: ev.args.assets, ts: l.timestamp });
+      } catch {
+        // one of the pool's other events (loans, repayments, params)
+      }
+    }
+    url = r.links?.next ? `${mirror}${r.links.next}` : null;
+  }
+  return out;
+}
+
+const KIND: Record<Entry["kind"], string> = { Deposited: "Deposit", WithdrawQueued: "Withdrawal queued", Withdrawn: "Withdrawal paid" };
+
+function History({ pool, address }: { pool: Address; address: Address }) {
+  const cfg = useQuery({ queryKey: ["config"], queryFn: () => api<LienConfig>("/config"), staleTime: Infinity });
+  const mirror = cfg.data?.hedera.mirrorNode.replace(/\/$/, "");
+  const h = useQuery({
+    queryKey: ["pool-history", pool, address],
+    enabled: !!mirror,
+    refetchInterval: 15_000,
+    queryFn: () => lenderHistory(mirror!, pool, address),
+  });
+  return (
+    <section aria-labelledby="history-title" className="border-t border-rule pt-4">
+      <h3 id="history-title" className="text-[17px] font-bold">
+        Your history
+      </h3>
+      {h.isPending ? (
+        <Skeleton lines={2} />
+      ) : h.error ? (
+        <p className="mt-2 text-sm text-ink-3">Couldn&rsquo;t read the pool&rsquo;s events from the mirror node.</p>
+      ) : h.data.length === 0 ? (
+        <p className="mt-2 text-sm text-ink-3">No deposits from this wallet yet. Each one will appear here with its Hedera transaction.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-rule">
+          {h.data.map((e) => {
+            const sec = Number(e.ts.split(".")[0]);
+            return (
+              <li key={`${e.kind}-${e.ts}`} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 py-2.5">
+                <span className={e.kind === "Deposited" ? "font-semibold text-ink" : "text-ink"}>{KIND[e.kind]}</span>
+                <span className="fig text-right text-ink">{e.assets !== undefined ? `${e.kind === "Deposited" ? "+" : "−"}${usdc(e.assets.toString(), 4)} USDC` : "paid as loans repay"}</span>
+                <span className="text-sm text-ink-3" title={utc(sec)}>
+                  {ago(sec)}
+                </span>
+                <span className="text-right text-sm">
+                  <Ext href={hashscan.tx(e.ts)} className="text-sm">
+                    hashscan
+                  </Ext>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 /** The two layers as a stacked bar: Lien's first-loss capital in front of the lenders'. */
 function Layers({ info }: { info: PoolInfo }) {
@@ -131,6 +212,7 @@ function Deposit({ info }: { info: PoolInfo }) {
       setAmount("");
       void qc.invalidateQueries({ queryKey: ["pool-position"] });
       void qc.invalidateQueries({ queryKey: ["pool"] });
+      void qc.invalidateQueries({ queryKey: ["pool-history"] });
     },
   });
 
@@ -141,7 +223,10 @@ function Deposit({ info }: { info: PoolInfo }) {
       await client!.waitForTransactionReceipt({ hash: h });
       return h;
     },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["pool-position"] }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["pool-position"] });
+      void qc.invalidateQueries({ queryKey: ["pool-history"] });
+    },
   });
 
   const err = (deposit.error ?? withdraw.error ?? connect.error) as { shortMessage?: string; message?: string } | null;
@@ -204,6 +289,7 @@ function Deposit({ info }: { info: PoolInfo }) {
             </form>
           )}
           <p className="text-sm text-ink-3">Two Hedera transactions: approve the pool for this amount, then deposit. Withdrawals pay at once from unlent cash, otherwise they queue and are paid as loans repay.</p>
+          {pool && <History pool={pool} address={address} />}
         </>
       )}
       {err && <p className="text-stop">{(err.shortMessage ?? err.message ?? "").split("\n")[0]}</p>}
