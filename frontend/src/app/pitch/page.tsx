@@ -54,38 +54,144 @@ function Stat({ value, label }: { value: ReactNode; label: ReactNode }) {
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Architecture: a sequence diagram that plays itself, one message at a time
+ * Architecture: the system map from the repo, simplified. One route lights at a time and a signal
+ * travels it in steps, through the parts that do the work.
  * ----------------------------------------------------------------------------------------------*/
 
-type LaneKey = "b" | "c" | "l" | "h" | "e";
-const LANES: { key: LaneKey; x: number; w: number; name: string; note: string }[] = [
-  { key: "b", x: 100, w: 196, name: "Borrower agent", note: "sells a service over x402" },
-  { key: "c", x: 330, w: 196, name: "Customers", note: "pay in USDC" },
-  { key: "l", x: 565, w: 210, name: "Lien agent", note: "underwrites, keeps the books" },
-  { key: "h", x: 830, w: 226, name: "Hedera testnet", note: "USDC, LienSplit, LienPool, HCS" },
-  { key: "e", x: 1082, w: 220, name: "ENSv2 on Sepolia", note: "LienVault, lien.eth subtree" },
-];
-const LX = Object.fromEntries(LANES.map((l) => [l.key, l.x])) as Record<LaneKey, number>;
+type Pt = [number, number];
+type NodeId =
+  | "customers" | "borrower" | "lenders"
+  | "api" | "web" | "ccip"
+  | "sources" | "funding" | "rules" | "memo"
+  | "workflow" | "keeper" | "replay" | "state"
+  | "split" | "pool" | "mirror" | "hcs"
+  | "vault" | "subtree" | "records";
 
-const FLOW: { from: LaneKey; to: LaneKey; label: string; say: string }[] = [
-  { from: "b", to: "l", label: "registers over MCP", say: "The agent registers with Lien over MCP. No human in the loop." },
-  { from: "l", to: "h", label: "deploys its LienSplit", say: "Lien deploys the agent's payment split on Hedera. It becomes the agent's x402 payTo." },
-  { from: "l", to: "e", label: "spawns agent.lien.eth", say: "Lien spawns the agent's credit name under lien.eth on ENSv2." },
-  { from: "c", to: "h", label: "pay the split over x402", say: "Customers buy from the agent. Every payment lands in the split." },
-  { from: "h", to: "l", label: "mirror node: real sales only", say: "Lien reads the sales from the mirror node and drops payers the agent funded itself." },
-  { from: "l", to: "h", label: "decision to HCS", say: "Rules set the terms, the LLM can only tighten them. The decision is posted to HCS." },
-  { from: "b", to: "e", label: "locks its ENS name in LienVault", say: "The agent moves its ENS name into LienVault. Its pay address is pinned to the split." },
-  { from: "h", to: "b", label: "LienPool funds the loan in USDC", say: "LienPool sends the loan in USDC. Lien's own capital sits in front of lenders." },
-  { from: "c", to: "h", label: "every sale splits: Lien's share repays", say: "Each sale splits on its own: Lien's share repays the loan, the rest goes to the agent." },
-  { from: "e", to: "b", label: "debt at zero: the vault returns the name", say: "At zero debt Lien signs the release, and the vault hands the name back." },
+const GROUPS: { name: string; x: number; y: number; w: number; h: number }[] = [
+  { name: "Agents", x: 0, y: 26, w: 180, h: 452 },
+  { name: "Agent and web access", x: 225, y: 26, w: 220, h: 214 },
+  { name: "Credit assessment", x: 225, y: 262, w: 220, h: 216 },
+  { name: "Loan operations", x: 490, y: 26, w: 220, h: 452 },
+  { name: "Hedera settlement", x: 755, y: 26, w: 245, h: 214 },
+  { name: "ENS identity, Sepolia", x: 755, y: 262, w: 245, h: 216 },
 ];
 
-const ROW0 = 124;
-const ROW = 34;
-const TRAVEL = 9; // frames for the signal to cross
-const HOLD = 17; // frames it rests on the far side
+const NODES: Record<NodeId, { x: number; y: number; w: number; h: number; name: string; sub: string; round?: boolean }> = {
+  customers: { x: 10, y: 70, w: 160, h: 50, name: "Customers", sub: "pay for sales", round: true },
+  borrower: { x: 10, y: 214, w: 160, h: 50, name: "Borrowing agent", sub: "sells over x402", round: true },
+  lenders: { x: 10, y: 358, w: 160, h: 50, name: "Outside lenders", sub: "deposit USDC", round: true },
+  api: { x: 235, y: 58, w: 200, h: 40, name: "Agent API + MCP", sub: "api.ts, mcp.ts" },
+  web: { x: 235, y: 110, w: 200, h: 40, name: "Lien web app", sub: "views.ts" },
+  ccip: { x: 235, y: 162, w: 200, h: 40, name: "Live ENS reads", sub: "ccip.ts" },
+  sources: { x: 235, y: 292, w: 200, h: 38, name: "Revenue sources", sub: "sources.ts" },
+  funding: { x: 235, y: 338, w: 200, h: 38, name: "Funding checks", sub: "funding.ts" },
+  rules: { x: 235, y: 384, w: 200, h: 38, name: "Underwriting rules", sub: "terms.ts" },
+  memo: { x: 235, y: 430, w: 200, h: 38, name: "LLM credit memo", sub: "memo.ts" },
+  workflow: { x: 500, y: 58, w: 200, h: 50, name: "Lien workflow", sub: "lien.ts" },
+  keeper: { x: 500, y: 158, w: 200, h: 50, name: "Loan keeper", sub: "keeper.ts" },
+  replay: { x: 500, y: 258, w: 200, h: 50, name: "Book replay", sub: "rebuild.ts" },
+  state: { x: 500, y: 358, w: 200, h: 50, name: "Loan state", sub: "store.ts" },
+  split: { x: 765, y: 58, w: 225, h: 38, name: "Revenue split", sub: "LienSplit" },
+  pool: { x: 765, y: 104, w: 225, h: 38, name: "Lending pool", sub: "LienPool" },
+  mirror: { x: 765, y: 150, w: 225, h: 38, name: "Mirror node", sub: "payment history" },
+  hcs: { x: 765, y: 196, w: 225, h: 38, name: "HCS ledger", sub: "decisions, loans, books" },
+  vault: { x: 765, y: 300, w: 225, h: 40, name: "Name vault", sub: "LienVault" },
+  subtree: { x: 765, y: 350, w: 225, h: 40, name: "Credit subtree", sub: "agent.lien.eth" },
+  records: { x: 765, y: 400, w: 225, h: 40, name: "ENS records", sub: "ENSIP-25, 26, 31" },
+};
+
+const STEPS: { title: string; say: string; paths: Pt[][]; nodes: NodeId[] }[] = [
+  {
+    title: "Register",
+    say: "The borrowing agent registers over MCP. The Agent API hands it to Lien's workflow.",
+    paths: [[[170, 239], [202, 239], [202, 78], [467, 78], [467, 83], [500, 83]]],
+    nodes: ["borrower", "api", "workflow"],
+  },
+  {
+    title: "Set up",
+    say: "Lien deploys the agent's revenue split on Hedera and spawns its name in the lien.eth credit subtree.",
+    paths: [
+      [[700, 77], [765, 77]],
+      [[700, 100], [744, 100], [744, 370], [765, 370]],
+    ],
+    nodes: ["workflow", "split", "subtree", "records"],
+  },
+  {
+    title: "Sell",
+    say: "Customers pay the agent's split over x402. Every sale settles on Hedera.",
+    paths: [[[90, 70], [90, 12], [877, 12], [877, 58]]],
+    nodes: ["customers", "split"],
+  },
+  {
+    title: "Underwrite",
+    say: "Lien reads the sales from the mirror node, then checks the revenue sources and who funded each payer.",
+    paths: [[[765, 169], [722, 169], [722, 100], [480, 100], [480, 357], [435, 357]]],
+    nodes: ["mirror", "workflow", "sources", "funding"],
+  },
+  {
+    title: "Decide",
+    say: "Rules set the terms and the LLM memo can only tighten them. The decision is posted to the HCS ledger.",
+    paths: [[[435, 403], [474, 403], [474, 92], [738, 92], [738, 215], [765, 215]]],
+    nodes: ["rules", "memo", "workflow", "hcs"],
+  },
+  {
+    title: "Lock",
+    say: "The agent moves its ENS name into the Name vault. Its pay address now points at the split.",
+    paths: [[[170, 250], [190, 250], [190, 488], [1015, 488], [1015, 320], [990, 320]]],
+    nodes: ["borrower", "vault"],
+  },
+  {
+    title: "Fund",
+    say: "Outside lenders fund the Lending pool behind Lien's own capital. The pool sends the loan in USDC.",
+    paths: [[[170, 395], [186, 395], [186, 494], [1008, 494], [1008, 128], [750, 128], [750, 6], [196, 6], [196, 239], [170, 239]]],
+    nodes: ["lenders", "pool", "borrower"],
+  },
+  {
+    title: "Repay",
+    say: "Each sale splits on its own: Lien's share repays the pool and the rest goes to the agent. The keeper tracks every payment.",
+    paths: [[[90, 70], [90, 12], [877, 12], [877, 104]]],
+    nodes: ["customers", "split", "pool", "keeper"],
+  },
+  {
+    title: "Release",
+    say: "At zero debt Lien signs the release and the vault hands the name back.",
+    paths: [[[700, 104], [748, 104], [748, 320], [1015, 320], [1015, 488], [190, 488], [190, 250], [170, 250]]],
+    nodes: ["workflow", "vault", "borrower"],
+  },
+  {
+    title: "Replay",
+    say: "Every decision and dollar is on HCS. Lien rebuilds its state from the public books, and anyone can replay them.",
+    paths: [[[765, 215], [735, 215], [735, 283], [600, 283], [600, 358]]],
+    nodes: ["hcs", "replay", "state", "web"],
+  },
+];
+
+const TRAVEL = 12; // frames for the signal to cross
+const HOLD = 22; // frames it rests at the far end
 const PER = TRAVEL + HOLD;
-const TICK = 90; // ms per frame: the signal moves in steps, never eases
+const TICK = 80; // ms per frame: the signal moves in steps, never eases
+
+const lengthOf = (pts: Pt[]) => pts.slice(1).reduce((s, p, k) => s + Math.hypot(p[0] - pts[k][0], p[1] - pts[k][1]), 0);
+/** The part of a route the signal has covered so far, ending at the signal itself. */
+function covered(pts: Pt[], f: number): Pt[] {
+  let left = lengthOf(pts) * f;
+  const out: Pt[] = [pts[0]];
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay] = pts[k - 1];
+    const [bx, by] = pts[k];
+    const seg = Math.hypot(bx - ax, by - ay);
+    if (left >= seg) {
+      out.push(pts[k]);
+      left -= seg;
+    } else {
+      const r = seg ? left / seg : 0;
+      out.push([ax + (bx - ax) * r, ay + (by - ay) * r]);
+      break;
+    }
+  }
+  return out;
+}
+const svgPts = (pts: Pt[]) => pts.map((p) => p.join(",")).join(" ");
 
 const subscribeMotion = (cb: () => void) => {
   const m = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -98,7 +204,7 @@ function Flow() {
   const [tick, setTick] = useState(0);
   const [paused, setPaused] = useState(false);
   const running = !paused && !reduced;
-  const total = (FLOW.length + 1) * PER; // one extra beat with the whole route lit, then it starts again
+  const total = STEPS.length * PER;
 
   useEffect(() => {
     if (!running) return;
@@ -106,61 +212,55 @@ function Flow() {
     return () => window.clearInterval(id);
   }, [running, total]);
 
-  const t = reduced && !paused ? FLOW.length * PER : tick;
-  const cur = Math.floor(t / PER);
-  const f = Math.min(1, (t % PER) / TRAVEL);
-  const done = cur >= FLOW.length;
-  const shown = done ? FLOW.length - 1 : cur;
+  const cur = Math.floor(tick / PER);
+  const f = reduced ? 1 : Math.min(1, (tick % PER) / TRAVEL);
+  const step = STEPS[cur];
+  const arrived = f >= 1;
+  const active = new Set<NodeId>(step.nodes);
 
   return (
     <div className="flex flex-col gap-4">
       <div className="overflow-x-auto">
-        <svg viewBox="0 0 1200 462" className="mx-auto block max-h-[52dvh] w-full min-w-[860px]" role="img" aria-label="Lien's architecture as a sequence of ten steps">
-          {LANES.map((l) => (
-            <g key={l.key}>
-              <line x1={l.x} x2={l.x} y1={78} y2={452} stroke="var(--rule-strong)" strokeWidth={1} strokeDasharray="3 5" />
-              <rect x={l.x - l.w / 2} y={12} width={l.w} height={62} fill="var(--panel)" stroke={l.key === "l" ? "var(--ink-2)" : "var(--rule-strong)"} />
-              <text x={l.x} y={39} textAnchor="middle" fill="var(--ink)" fontSize={17} fontWeight={700}>
-                {l.name}
-              </text>
-              <text x={l.x} y={60} textAnchor="middle" fill="var(--ink-3)" fontSize={13}>
-                {l.note}
+        <svg viewBox="0 0 1030 500" className="mx-auto block max-h-[54dvh] w-full min-w-[860px]" role="img" aria-label="Lien's architecture: agents, access, credit assessment, loan operations, Hedera settlement and ENS identity">
+          {GROUPS.map((g) => (
+            <g key={g.name}>
+              <rect x={g.x} y={g.y} width={g.w} height={g.h} fill="var(--panel)" stroke="var(--rule)" />
+              <text x={g.x + 10} y={g.y + 18} fill="var(--ink-3)" fontSize={12} fontWeight={600} letterSpacing="0.06em">
+                {g.name.toUpperCase()}
               </text>
             </g>
           ))}
-          {FLOW.map((m, k) => {
-            const y = ROW0 + k * ROW;
-            const x1 = LX[m.from];
-            const x2 = LX[m.to];
-            const dir = Math.sign(x2 - x1);
-            const state = done || k < cur ? "past" : k === cur ? "now" : "next";
-            const px = x1 + (x2 - x1) * f;
-            const base = state === "past" ? "var(--ink-3)" : "var(--track)";
-            const arrived = state === "past" || (state === "now" && f >= 1);
+          {step.paths.map((p, j) => {
+            const done = covered(p, f);
+            const [hx, hy] = done[done.length - 1];
             return (
-              <g key={k} onClick={() => setTick(k * PER)} className="cursor-pointer">
-                <rect x={Math.min(x1, x2)} y={y - 24} width={Math.abs(x2 - x1)} height={ROW} fill="transparent" />
-                <text
-                  x={(x1 + x2) / 2}
-                  y={y - 9}
-                  textAnchor="middle"
-                  fontSize={14}
-                  fontWeight={state === "now" ? 700 : 500}
-                  fill={state === "now" ? "var(--ink)" : state === "past" ? "var(--ink-2)" : "var(--ink-3)"}
-                >
-                  {m.label}
-                </text>
-                <line x1={x1} x2={x2} y1={y} y2={y} stroke={base} strokeWidth={2} strokeLinecap="square" />
-                {state === "now" && <line x1={x1} x2={px} y1={y} y2={y} stroke="var(--lit)" strokeWidth={3} strokeLinecap="square" />}
-                <rect x={x1 - 3.5} y={y - 3.5} width={7} height={7} fill={state === "next" ? "var(--track)" : state === "now" ? "var(--lit)" : "var(--ink-3)"} />
-                <path
-                  d={`M ${x2 - dir * 10} ${y - 6} L ${x2} ${y} L ${x2 - dir * 10} ${y + 6}`}
-                  fill="none"
-                  stroke={state === "now" && arrived ? "var(--lit)" : base}
-                  strokeWidth={2}
-                  strokeLinecap="square"
+              <g key={`${cur}-${j}`}>
+                <polyline points={svgPts(done)} fill="none" stroke="var(--lit)" strokeWidth={3} strokeLinecap="square" strokeLinejoin="miter" />
+                {!arrived && <rect x={hx - 6} y={hy - 6} width={12} height={12} fill="var(--lit)" />}
+              </g>
+            );
+          })}
+          {(Object.keys(NODES) as NodeId[]).map((id) => {
+            const n = NODES[id];
+            const on = active.has(id);
+            return (
+              <g key={id} onClick={() => setTick(Math.max(0, STEPS.findIndex((s) => s.nodes.includes(id))) * PER)} className="cursor-pointer">
+                <rect
+                  x={n.x}
+                  y={n.y}
+                  width={n.w}
+                  height={n.h}
+                  rx={n.round ? n.h / 2 : 2}
+                  fill={on ? "var(--panel-2)" : "var(--ground)"}
+                  stroke={on ? (arrived ? "var(--lit)" : "var(--ink-2)") : "var(--rule-strong)"}
+                  strokeWidth={on ? 2 : 1}
                 />
-                {state === "now" && !arrived && <rect x={px - 6} y={y - 6} width={12} height={12} fill="var(--lit)" />}
+                <text x={n.x + n.w / 2} y={n.y + n.h / 2 - 2} textAnchor="middle" fill={on ? "var(--ink)" : "var(--ink-2)"} fontSize={14} fontWeight={700}>
+                  {n.name}
+                </text>
+                <text x={n.x + n.w / 2} y={n.y + n.h / 2 + 13} textAnchor="middle" fill="var(--ink-3)" fontSize={11} fontFamily="var(--font-figures)">
+                  {n.sub}
+                </text>
               </g>
             );
           })}
@@ -168,29 +268,35 @@ function Flow() {
       </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-rule pt-3">
         <span className="fig text-[14px] text-ink-3">
-          {pad(shown + 1)} / {pad(FLOW.length)}
+          {pad(cur + 1)} / {pad(STEPS.length)}
         </span>
-        <p className="order-last min-w-0 basis-full text-[16px] leading-snug text-ink sm:order-none sm:flex-1 sm:basis-auto sm:text-[17px]" aria-live="polite">
-          {done ? "Every sale repaid a share. The loan closed itself and the name came home." : FLOW[shown].say}
+        <p className="order-last min-w-0 basis-full text-[16px] leading-snug text-ink-2 sm:order-none sm:flex-1 sm:basis-auto sm:text-[17px]" aria-live="polite">
+          <span className="font-bold text-ink">{step.title}.</span> {step.say}
         </p>
+        <button
+          type="button"
+          onClick={() => setTick((t) => ((Math.floor(t / PER) + STEPS.length - 1) % STEPS.length) * PER)}
+          aria-label="Previous step"
+          className="h-9 rounded-[2px] border border-rule-strong px-3 text-[14px] text-ink hover:border-ink-2"
+        >
+          ←
+        </button>
         {!reduced && (
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            className="h-9 rounded-[2px] border border-rule-strong px-3 text-[14px] text-ink hover:border-ink-2"
+            className="h-9 w-[4.5rem] rounded-[2px] border border-rule-strong px-3 text-[14px] text-ink hover:border-ink-2"
           >
             {paused ? "Play" : "Pause"}
           </button>
         )}
         <button
           type="button"
-          onClick={() => {
-            setTick(0);
-            setPaused(reduced);
-          }}
+          onClick={() => setTick((t) => ((Math.floor(t / PER) + 1) % STEPS.length) * PER)}
+          aria-label="Next step"
           className="h-9 rounded-[2px] border border-rule-strong px-3 text-[14px] text-ink hover:border-ink-2"
         >
-          Replay
+          →
         </button>
       </div>
     </div>
