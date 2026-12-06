@@ -195,6 +195,7 @@ export function Footer() {
             <li><Link className="hover:text-ink" href="/live/map">Credit map</Link></li>
             <li><Link className="hover:text-ink" href="/agents">Agents and their names</Link></li>
             <li><Link className="hover:text-ink" href="/books">Public books</Link></li>
+            <li><Link className="hover:text-ink" href="/pitch">Pitch deck</Link></li>
           </ul>
         </div>
         <div className="space-y-2">
