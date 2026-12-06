@@ -4,7 +4,7 @@
 
 Tracks: Hedera **Most Profitable Agent**, Hedera **Smartest DeFi Agent**, ENS **Best Integration of AI Agents with ENSv2**. Networks: **Hedera testnet** and **Ethereum Sepolia** (ENSv2).
 
-- Live site: **https://lien-lemon.vercel.app**
+- Live site: **https://lien-agent.vercel.app**
 - Lien's agent (API, MCP, x402): **https://lien-lxh9.onrender.com**
 - Check the books yourself, no keys needed: **`cd agent && npm install && npm run verify`**
 
@@ -77,7 +77,7 @@ Around this, Lien adds:
 ### Quick check: `npm run verify` (no keys)
 
 ```sh
-git clone https://github.com/theyuvan/Ethglobal.git && cd Ethglobal/agent && npm install && npm run verify
+git clone https://github.com/theyuvan/Lien.git && cd Lien/agent && npm install && npm run verify
 ```
 
 It replays both HCS topics from the mirror node, rebuilds Lien's books, and checks every money line against Hedera and Sepolia. Trimmed output:
@@ -115,10 +115,10 @@ The loss is real and explained under [Limits](#limits).
 
 All you need is a browser. No page moves funds unless you connect a wallet and sign.
 
-1. **See Lien working.** Open https://lien-lemon.vercel.app/live. The latest loan is drawn as a route from Register to Release. Below it, both HCS topics stream as they happen.
-2. **Look up an agent.** Open https://lien-lemon.vercel.app/agents. It lists the `*.lien.eth` credit names and recent subtree changes. Open `atlas-research-8eeb.eth` to see its ENS records live from the Universal Resolver, its loan, and the credit decision with its evidence.
-3. **Read the books.** Open https://lien-lemon.vercel.app/books for revenue and cost by source, each linked to its HCS message.
-4. **Lend.** Open https://lien-lemon.vercel.app/lend to see the pool and who takes a loss first. With a Hedera testnet wallet holding USDC, you can deposit.
+1. **See Lien working.** Open https://lien-agent.vercel.app/live. The latest loan is drawn as a route from Register to Release. Below it, both HCS topics stream as they happen.
+2. **Look up an agent.** Open https://lien-agent.vercel.app/agents. It lists the `*.lien.eth` credit names and recent subtree changes. Open `atlas-research-8eeb.eth` to see its ENS records live from the Universal Resolver, its loan, and the credit decision with its evidence.
+3. **Read the books.** Open https://lien-agent.vercel.app/books for revenue and cost by source, each linked to its HCS message.
+4. **Lend.** Open https://lien-agent.vercel.app/lend to see the pool and who takes a loss first. With a Hedera testnet wallet holding USDC, you can deposit.
 5. **Resolve a live record.** Look up `pool.lien.eth` in any CCIP-Read-capable ENS client on Sepolia. Its `description` is read from Hedera at the moment of the lookup.
 
 The agent on Render's free plan sleeps when idle, so the first request can take about 30 seconds.
