@@ -1,7 +1,9 @@
 /**
  * Returns the HBAR, USDC and Sepolia ETH left in demo actors (data/e2e-actors-*.json, data/demo-actors.json) to Lien.
  * Keeps a little HBAR in each account for the transfer fee.
- *   npx tsx scripts/demo/reclaim.ts
+ *   npx tsx scripts/demo/reclaim.ts                every actors file
+ *   npx tsx scripts/demo/reclaim.ts 2026-12-06     only files whose name contains this text, so an
+ *                                                  open loan's customers from another run keep paying
  */
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -18,7 +20,9 @@ const lien = AccountId.fromString(c.LIEN_ACCOUNT_ID);
 const KEEP_TINYBAR = 10_000_000n; // 0.1 HBAR for fees
 
 const dataDir = path.resolve(import.meta.dirname, "../../../data");
-const files = readdirSync(dataDir).filter((f) => /^e2e-actors-.*\.json$|^demo-actors\.json$/.test(f));
+const only = process.argv[2];
+const files = readdirSync(dataDir).filter((f) => /^e2e-actors-.*\.json$|^demo-actors\.json$/.test(f) && (!only || f.includes(only)));
+console.log(`reclaiming from ${files.length} actors file(s)${only ? ` matching "${only}"` : ""}`);
 const seen = new Set<string>();
 let hbarBack = 0n;
 let usdcBack = 0n;
