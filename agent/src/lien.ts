@@ -416,7 +416,12 @@ export class Lien {
     if (v.statusName === "Expected") throw new LienError(`transfer ${loan.ens_name} to the vault first (data = abi.encode(${loan.loan_id}))`, 409);
     if (v.statusName === "Received") {
       await this.vault.activate(loanId, loan.ens_name);
-      v = await this.vault.getLoan(loanId);
+      // a load-balanced RPC can answer from a node that hasn't seen the activate block yet
+      for (let i = 0; i < 10; i++) {
+        v = await this.vault.getLoan(loanId);
+        if (v.statusName === "Locked") break;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
     }
     if (v.statusName !== "Locked") throw new LienError(`vault status is ${v.statusName}`, 409);
 
