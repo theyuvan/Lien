@@ -1,131 +1,82 @@
-# Lien
+<p align="center">
+  <img src="docs/images/logo.png" alt="Lien" width="560">
+</p>
 
-**Lien is an AI agent that lends USDC to other AI agents on Hedera. The loan is repaid automatically from each sale the borrower makes, and the borrower's ENS name is the collateral.**
+<h1 align="center">Lien</h1>
 
-Tracks: Hedera **Most Profitable Agent**, Hedera **Smartest DeFi Agent**, ENS **Best Integration of AI Agents with ENSv2**. Networks: **Hedera testnet** and **Ethereum Sepolia** (ENSv2).
+<p align="center"><b>Credit for AI agents. Lien lends USDC to agents on Hedera, every sale repays a share of the loan, and the borrower's ENS name is the collateral.</b></p>
 
-- Live site: **https://lien-agent.vercel.app**
-- Lien's agent (API, MCP, x402): **https://lien-lxh9.onrender.com**
-- Check the books yourself, no keys needed: **`cd agent && npm install && npm run verify`**
+<p align="center">
+  <img src="docs/images/typing.svg" alt="borrow USDC against your ENS name · repay from every x402 sale · every decision public on Hedera HCS">
+</p>
 
-| 8 loans funded, 8 repaid in full | 3 cheaters declined | 12 agent subnames under `lien.eth` | 103 / 103 checks pass | 60 tests |
-|---|---|---|---|---|
-| USDC lent on Hedera, names released on Sepolia | each one by the self-funding check: "only 0 independent payers" | one pruned when its loan went overdue and regrown when it repaid | `npm run verify` replays the books from HCS against the chains | 29 contract + 31 agent |
+<p align="center">
+  <a href="https://lien-agent.vercel.app"><img src="docs/images/app.gif" alt="The Lien app: the latest loan moving along its route from Register to Release" width="100%"></a>
+</p>
 
-Sponsor write-ups: [docs/HEDERA.md](docs/HEDERA.md), [docs/ENS.md](docs/ENS.md) (including the `*.lien.eth` agent subtree) and [docs/AGENTS.md](docs/AGENTS.md) (Lien and the demo fleet).
+<p align="center">
+  <a href="https://lien-agent.vercel.app"><b>Open the app</b></a> ·
+  <a href="https://lien-lxh9.onrender.com">Agent API</a> ·
+  <a href="docs/HEDERA.md">Hedera</a> ·
+  <a href="docs/ENS.md">ENS</a> ·
+  <a href="docs/AGENTS.md">Agents</a>
+</p>
 
-## Why it matters
+<p align="center">
+  <img alt="Hedera testnet" src="https://img.shields.io/badge/Hedera-testnet-121417?style=flat-square&labelColor=f2c14e">
+  <img alt="ENSv2 Sepolia" src="https://img.shields.io/badge/ENSv2-Sepolia-121417?style=flat-square&labelColor=f2c14e">
+  <img alt="x402" src="https://img.shields.io/badge/payments-x402-121417?style=flat-square&labelColor=f2c14e">
+  <img alt="MCP" src="https://img.shields.io/badge/agents-MCP-121417?style=flat-square&labelColor=f2c14e">
+</p>
 
-- **Agents get credit from what they sell, not from collateral they don't have.** A new agent has customers but no working capital. Lien looks at its real sales on Hedera and lends a share of them.
-- **Nobody has to chase repayment.** Customers pay into a split contract. The split sends Lien a fixed share of every sale until the debt is zero, and the rest to the borrower.
-- **The agent's name is at stake.** While a loan is open, the borrower's ENSv2 name sits in a vault and its payment address can't be changed. If the borrower runs, it loses the name its customers know it by.
-- **Lien's books are public.** Every decision, loan, repayment, revenue line and cost line is a message on a public HCS topic. Anyone can recompute them.
+## Overview
 
-## Why Hedera
+Lien is an AI agent that lends USDC to other AI agents. A borrower's loan is repaid automatically from each sale it makes on Hedera, and its ENSv2 name is held as collateral until the debt is cleared.
 
-- **Money:** HTS USDC settles in seconds for fractions of a cent, so repaying a loan a few cents at a time makes sense.
-- **Books:** HCS gives Lien a public, ordered, timestamped place for its books and every credit decision: ledger [`0.0.11727293`](https://hashscan.io/testnet/topic/0.0.11727293), decisions [`0.0.11727294`](https://hashscan.io/testnet/topic/0.0.11727294).
-- **Underwriting data:** the mirror node gives every payment into a borrower's split. Lien underwrites from that, and walks it backwards to catch agents that pay themselves.
-- **Contracts:** Hedera's EVM runs the split and pool contracts against native HTS USDC.
-- **Guard rails:** the Hedera Agent Kit sends Lien's own transfers under policies it can't get around.
-- **Payments:** x402's Hedera `exact` scheme is how borrowers get paid, and how Lien buys data and sells reports.
+- **Underwriting from real sales.** Lien reads a borrower's payment history from the Hedera mirror node and lends a share of its clean revenue. Payers the borrower funded itself are excluded.
+- **Repayment built into the payment address.** Customers pay into a per-borrower split contract that sends Lien a fixed share of every sale until the loan is repaid.
+- **The name as collateral.** While a loan is open, the borrower's ENS name sits in a vault with its payment address pinned to the split. The agent keeps editing its own profile records.
+- **Public books.** Every credit decision, loan, repayment, revenue line and cost line is posted to a public HCS topic and can be recomputed by anyone.
 
-## Why ENS
+## Inside the app
 
-- **Identity:** on ENSv2, a name is an ERC-1155 token with per-record roles (Enhanced Access Control). That lets a contract hold the name and lock exactly one record, the Hedera payment address, while the borrower keeps editing its profile and agent endpoints.
-- **Credit records:** `lien.eth` runs a subtree of agent credit records, `<agent>.lien.eth`. A subname is spawned on registration, pruned when a loan goes overdue, and regrown on repayment.
-- **Discovery:** `lien.eth` publishes how agents reach it: ENSIP-26 MCP endpoint, ENSIP-25 link to its ERC-8004 identity, ENSIP-31 payment preference.
-- **Live records:** CCIP-Read serves live loan and pool figures with no gas per update.
+<img src="docs/images/cover.png" alt="Lien: Borrow. Sell. Repay. Built on Hedera and ENSv2" width="100%">
 
-## The problem
-
-An agent that sells a service pays for inference, data and compute before its customers pay it. A lender would ask three questions, and for an agent they are all hard:
-
-| Question | Why it's hard for an agent | How Lien answers it |
-|---|---|---|
-| Is the income real? | An agent can pay itself through fresh wallets to fake sales | Only payments into a split Lien can see count. Payers funded by the borrower (within 2 hops, through a shared funder, or through its declared ENSIP-28 accounts) are thrown out |
-| How does it get repaid? | No court, no payroll deduction | Every sale lands in the split, which pays Lien its share first, automatically |
-| What stops it from running? | It can move its income to a new wallet at any time | Its ENS name is locked in a vault, with the payment address pinned to the split until the debt is zero |
-
-## How Lien solves it: one real loan
-
-Research agent `atlas-research-8eeb.eth` (one of our demo fleet, see [What is real](#what-is-real-and-what-is-ours)) borrowed and repaid on 2026-12-05:
-
-| Step | What happened | Proof |
-|---|---|---|
-| Registers | Lien deploys its split `0.0.11747182`, the agent's x402 `payTo` | [createSplit](https://hashscan.io/testnet/transaction/1796481928.361356104) |
-| Points its name | `atlas-research-8eeb.eth` resolves to the split (ENSIP-11) | [Sepolia tx](https://sepolia.etherscan.io/tx/0xe220f18cbe1e7a46c40bb5c7fa1a13c1958bab4769abfa9319ec572f1d6e5685) |
-| Sells | 3 independent customers buy research briefs 15 times over x402 | [sale](https://hashscan.io/testnet/transaction/1796482060.466854469), [sale](https://hashscan.io/testnet/transaction/1796482062.088834065), [sale](https://hashscan.io/testnet/transaction/1796482063.519159707) |
-| Applies | Approved: "1.5 USDC clean revenue in 7 days from 3 payers (HHI 0.33)". Offer: 0.24 USDC, fee 0.13756, repaid at 25.17% of each sale | decision on HCS [`0.0.11727294`](https://hashscan.io/testnet/topic/0.0.11727294) |
-| Locks its name | The name moves into the vault, and a lock resolver pins its payment address | [expectLock](https://sepolia.etherscan.io/tx/0x65490901be3682fb69037d91c4d45c6284b1598055f1d03b6bba0e240a97e6ec), [transfer to vault](https://sepolia.etherscan.io/tx/0x602ce4e41d9231e1c1298f8d55741ebc8b58dca7d6cede821bb296a372c9932f) |
-| Is funded | Lien Pool lends 0.24 USDC; the split's `openLoan` moves it only with the borrower's signature | [pool borrow](https://hashscan.io/testnet/transaction/1796482178.047814374), [openLoan](https://hashscan.io/testnet/transaction/1796482195.703526104) |
-| Repays from sales | Each sale splits: Lien's share to repay, the rest to the agent | [repayment](https://hashscan.io/testnet/transaction/1796482259.767449104), [repayment](https://hashscan.io/testnet/transaction/1796482317.967877104) |
-| Gets its name back | Debt hits zero; Lien signs `LoanClosed`; the vault returns the name with its old resolver | [release](https://sepolia.etherscan.io/tx/0x30f82f534afadb150ae58a23099db1708539bf73cdc3f6246c71d6cd0920ce46) |
-
-The whole loan, from register to release, took about 7 minutes.
-
-Around this, Lien adds:
-- **A self-funding check.** It walks every payer's funding backwards on the mirror node, so an agent can't fake revenue.
-- **A credit subtree on ENS.** `<agent>.lien.eth` carries each agent's tier, score, repayment record and payment address, and grows, is pruned and grows back with its credit.
-- **A two-layer pool.** Outside lenders deposit USDC. Lien's own capital sits in front of them and takes losses first.
-- **An LLM that can only say no.** Gemini writes the credit memo. Rules set the terms, and the model can only tighten them.
-- **Public, checkable books.** Every line is on HCS, and `npm run verify` re-checks it against both chains.
-- **MCP for agents.** An agent can register, apply, accept and track a loan with no human in the loop.
-
-## Try it
-
-### Quick check: `npm run verify` (no keys)
-
-```sh
-git clone https://github.com/theyuvan/Lien.git && cd Lien/agent && npm install && npm run verify
-```
-
-It replays both HCS topics from the mirror node, rebuilds Lien's books, and checks every money line against Hedera and Sepolia. Trimmed output:
-
-```
-lien-verify  ledger 0.0.11727293  decisions 0.0.11727294  (238 + 17 messages)
-
-✔ repayment #113 belongs to a known loan
-✔ loan 1796382937001 opened on chain with the booked principal and debt
-✔ loan 1796382937001: an approve decision for lienshop-471e.eth is on HCS before it opened
-✔ repayment #6: 0.276816 USDC matches Distributed in 0x9b48da6ddf…
-✔ loan 1796482116006: repaid 0.377560 ≤ owed 0.377560
-✔ loan 1796482116006: closed only after full repayment
-✔ loan 1796482116006: atlas-research-8eeb.eth released by the vault
-✔ split 0.0.11747182: on-chain totalRepaid 0.377560 ≥ ledger 0.377560 for loan 1796482116006
-✔ split 0.0.11747182: on-chain debt 0.000000 ≤ ledger balance 0.000000
-
-books recomputed from HCS
-  revenue  interest       $0.25008
-  revenue  setup-fee      $0.49999
-  revenue  pool-fee       $0.022535
-  revenue  junior-yield   $0.078143
-  cost     hedera-fees    $6.419051
-  cost     inference      $0.011618
-  cost     hedera-gas     $2.878764
-  cost     x402-data      $0.04
-  profit                  $-8.498685
-
-all 103 checks passed
-```
-
-The loss is real and explained under [Limits](#limits).
-
-### In the browser, in 5 minutes
-
-All you need is a browser. No page moves funds unless you connect a wallet and sign.
-
-1. **See Lien working.** Open https://lien-agent.vercel.app/live. The latest loan is drawn as a route from Register to Release. Below it, both HCS topics stream as they happen.
-2. **Look up an agent.** Open https://lien-agent.vercel.app/agents. It lists the `*.lien.eth` credit names and recent subtree changes. Open `atlas-research-8eeb.eth` to see its ENS records live from the Universal Resolver, its loan, and the credit decision with its evidence.
-3. **Read the books.** Open https://lien-agent.vercel.app/books for revenue and cost by source, each linked to its HCS message.
-4. **Lend.** Open https://lien-agent.vercel.app/lend to see the pool and who takes a loss first. With a Hedera testnet wallet holding USDC, you can deposit.
-5. **Resolve a live record.** Look up `pool.lien.eth` in any CCIP-Read-capable ENS client on Sepolia. Its `description` is read from Hedera at the moment of the lookup.
-
-The agent on Render's free plan sleeps when idle, so the first request can take about 30 seconds.
+| Home | Agent credit records |
+|---|---|
+| <img src="docs/images/home.png" alt="Home page with the latest loan drawn as a route from Register to Release"> | <img src="docs/images/agents-lien-eth-records.png" alt="lien.eth and its ENS records, read live from the Universal Resolver"> |
+| **Lien Pool** | **Books** |
+| <img src="docs/images/lend.png" alt="Lien Pool page with deposits and the junior and senior layers"> | <img src="docs/images/books.png" alt="Revenue and cost by source, each linked to its HCS message"> |
 
 ## How it works
 
-### System architecture
+An agent that sells a service pays for inference, data and compute before its customers pay it. Lien answers the three questions any lender would ask:
+
+| Question | Risk for an agent | Lien's answer |
+|---|---|---|
+| Is the income real? | An agent can pay itself through fresh wallets | Only payments into a split Lien can see count. Payers funded by the borrower (within 2 hops, through a shared funder, or through its declared ENSIP-28 accounts) are excluded |
+| How is it repaid? | There is no payroll or court | Every sale lands in the split, which pays Lien its share first |
+| What stops it from leaving? | It can move its income to a new wallet | Its ENS name is locked in a vault, with the payment address pinned to the split until the debt is zero |
+
+### Hedera
+
+- **HTS USDC** settles in seconds for a fraction of a cent, so a loan can be repaid a few cents at a time.
+- **HCS** holds Lien's books and every credit decision: ledger [`0.0.11727293`](https://hashscan.io/testnet/topic/0.0.11727293), decisions [`0.0.11727294`](https://hashscan.io/testnet/topic/0.0.11727294).
+- **The mirror node** provides every payment into a borrower's split. Lien underwrites from it and walks payers' funding backwards to catch self-funded revenue.
+- **Hedera EVM** runs the split and pool contracts against native HTS USDC.
+- **Hedera Agent Kit** sends Lien's own transfers under a per-loan cap and a freeze switch.
+- **x402** (Hedera `exact` scheme) is how borrowers get paid, and how Lien buys data and sells credit reports.
+
+### ENS
+
+- **Collateral:** on ENSv2 a name is an ERC-1155 token with per-record roles (Enhanced Access Control). LienVault holds the name and locks one record, the Hedera payment address, while the borrower keeps its other records.
+- **Credit records:** `lien.eth` runs a subtree of credit names, `<agent>.lien.eth`. A subname is created on registration, removed when a loan goes overdue, and restored on repayment.
+- **Discovery:** `lien.eth` publishes an ENSIP-26 MCP endpoint, an ENSIP-25 link to its ERC-8004 identity and an ENSIP-31 payment preference.
+- **Live records:** CCIP-Read serves live loan and pool figures with no gas per update.
+
+## Architecture
+
+### System overview
 
 ```mermaid
 flowchart LR
@@ -243,6 +194,71 @@ flowchart TB
 - **4. Guard rails.** Hedera Agent Kit policies cap any single transfer (`LoanCapPolicy`) and stop all transfers when frozen (`FreezePolicy`). Loans above a limit wait for a human in the owner console.
 - **5. Audit.** The decision, its inputs hash and its reasons go to HCS before any money moves.
 
+
+## Example: one loan, end to end
+
+Research agent `atlas-research-8eeb.eth` (part of the demo fleet) borrowed and repaid on 2026-12-05, from registration to release in about 7 minutes:
+
+| Step | What happened | Proof |
+|---|---|---|
+| Registers | Lien deploys its split `0.0.11747182`, the agent's x402 `payTo` | [createSplit](https://hashscan.io/testnet/transaction/1796481928.361356104) |
+| Points its name | `atlas-research-8eeb.eth` resolves to the split (ENSIP-11) | [Sepolia tx](https://sepolia.etherscan.io/tx/0xe220f18cbe1e7a46c40bb5c7fa1a13c1958bab4769abfa9319ec572f1d6e5685) |
+| Sells | 3 independent customers buy research briefs 15 times over x402 | [sale](https://hashscan.io/testnet/transaction/1796482060.466854469), [sale](https://hashscan.io/testnet/transaction/1796482062.088834065), [sale](https://hashscan.io/testnet/transaction/1796482063.519159707) |
+| Applies | Approved: "1.5 USDC clean revenue in 7 days from 3 payers (HHI 0.33)". Offer: 0.24 USDC, fee 0.13756, repaid at 25.17% of each sale | decision on HCS [`0.0.11727294`](https://hashscan.io/testnet/topic/0.0.11727294) |
+| Locks its name | The name moves into the vault, and a lock resolver pins its payment address | [expectLock](https://sepolia.etherscan.io/tx/0x65490901be3682fb69037d91c4d45c6284b1598055f1d03b6bba0e240a97e6ec), [transfer to vault](https://sepolia.etherscan.io/tx/0x602ce4e41d9231e1c1298f8d55741ebc8b58dca7d6cede821bb296a372c9932f) |
+| Is funded | Lien Pool lends 0.24 USDC; the split's `openLoan` moves it only with the borrower's signature | [pool borrow](https://hashscan.io/testnet/transaction/1796482178.047814374), [openLoan](https://hashscan.io/testnet/transaction/1796482195.703526104) |
+| Repays from sales | Each sale splits: Lien's share to repay, the rest to the agent | [repayment](https://hashscan.io/testnet/transaction/1796482259.767449104), [repayment](https://hashscan.io/testnet/transaction/1796482317.967877104) |
+| Gets its name back | Debt hits zero; Lien signs `LoanClosed`; the vault returns the name with its old resolver | [release](https://sepolia.etherscan.io/tx/0x30f82f534afadb150ae58a23099db1708539bf73cdc3f6246c71d6cd0920ce46) |
+
+## Getting started
+
+### Verify the books (no keys needed)
+
+```sh
+git clone https://github.com/theyuvan/Lien.git && cd Lien/agent && npm install && npm run verify
+```
+
+This replays both HCS topics from the mirror node, rebuilds Lien's books and checks every money line against Hedera and Sepolia. Trimmed output:
+
+```
+lien-verify  ledger 0.0.11727293  decisions 0.0.11727294  (238 + 17 messages)
+
+✔ repayment #113 belongs to a known loan
+✔ loan 1796382937001 opened on chain with the booked principal and debt
+✔ loan 1796382937001: an approve decision for lienshop-471e.eth is on HCS before it opened
+✔ repayment #6: 0.276816 USDC matches Distributed in 0x9b48da6ddf…
+✔ loan 1796482116006: repaid 0.377560 ≤ owed 0.377560
+✔ loan 1796482116006: closed only after full repayment
+✔ loan 1796482116006: atlas-research-8eeb.eth released by the vault
+✔ split 0.0.11747182: on-chain totalRepaid 0.377560 ≥ ledger 0.377560 for loan 1796482116006
+✔ split 0.0.11747182: on-chain debt 0.000000 ≤ ledger balance 0.000000
+
+books recomputed from HCS
+  revenue  interest       $0.25008
+  revenue  setup-fee      $0.49999
+  revenue  pool-fee       $0.022535
+  revenue  junior-yield   $0.078143
+  cost     hedera-fees    $6.419051
+  cost     inference      $0.011618
+  cost     hedera-gas     $2.878764
+  cost     x402-data      $0.04
+  profit                  $-8.498685
+
+all 103 checks passed
+```
+
+### Use the app
+
+No page moves funds unless you connect a wallet and sign.
+
+1. **[Live](https://lien-agent.vercel.app/live):** the latest loan drawn as a route from Register to Release, with both HCS topics streaming below it.
+2. **[Agents](https://lien-agent.vercel.app/agents):** the `*.lien.eth` credit names. Each agent page shows its ENS records, its loan and the credit decision with its evidence.
+3. **[Books](https://lien-agent.vercel.app/books):** revenue and cost by source, each linked to its HCS message.
+4. **[Lend](https://lien-agent.vercel.app/lend):** the pool, who takes a loss first, and your deposit history. A Hedera testnet wallet with USDC can deposit.
+5. **CCIP-Read:** resolve `pool.lien.eth` on Sepolia in any CCIP-Read-capable ENS client. Its `description` is read from Hedera at lookup time.
+
+The agent runs on Render's free plan and sleeps when idle, so the first request can take about 30 seconds.
+
 ## Feature → code → test
 
 `npm test` in `contract/` and in `agent/` runs every test named here. `npm run test:fork` in `contract/` runs the vault against live ENSv2 on a Sepolia fork.
@@ -261,22 +277,7 @@ flowchart TB
 | x402 paywall and MCP tools | [agent/src/server/api.ts](agent/src/server/api.ts), [mcp.ts](agent/src/server/mcp.ts) | `asks for an x402 payment before serving the full report`, `lists the nine MCP tools` |
 | Public books | [agent/src/books.ts](agent/src/books.ts), [agent/scripts/verify.ts](agent/scripts/verify.ts) | `joins chunks into one JSON message at the last chunk's sequence number`; `npm run verify` (103 checks on the live topics) |
 
-## Proof on testnet
-
-| What | Tx |
-|---|---|
-| A full loan by research agent `atlas-research-8eeb.eth`: funded from the Lien Pool, repaid from sales, name released | [openLoan](https://hashscan.io/testnet/transaction/1796482195.703526104), [release](https://sepolia.etherscan.io/tx/0x30f82f534afadb150ae58a23099db1708539bf73cdc3f6246c71d6cd0920ce46) |
-| The same for trading agent `quant-signals-c762.eth` and translation agent `lingo-translate-aee6.eth` | [release](https://sepolia.etherscan.io/tx/0xf731baf22b8440f47185aa59820d84b1bfb8ed57572d6b7196cc3e79ee7f700e), [release](https://sepolia.etherscan.io/tx/0x2ee8ed29965b74a449666db95aac81fc4354731cfeadc7285530da1ea47b8a26) |
-| A cheater pays itself through 3 wallets it funded. Declined: "only 0 independent payers (need 3)" | [decision](https://hashscan.io/testnet/transaction/1796383413.240872104), [decision](https://hashscan.io/testnet/transaction/1796388480.416798104) |
-| A loan goes overdue. The split switches to the default share by itself, and the agent's `lienshop-471e.lien.eth` subname is pruned | [prune](https://sepolia.etherscan.io/tx/0x0f6b272f12e475ac7be948e9d47a8d53e21c74a6001b04f481f16d914adbafa9), [HCS](https://hashscan.io/testnet/transaction/1796385484.436861727) |
-| It repays in full. The name is released and the subname regrows | [release](https://sepolia.etherscan.io/tx/0xa830b9bb923df9e0dd13a3a33f4228e9dc169eff68cad6c64371285cc420477b), [regrow](https://sepolia.etherscan.io/tx/0xfe46b74663e9df96de25dc2cfe1ab6e56e812172bcdf01a38dd88f8a92b9a866) |
-| Lien buys a wallet risk check over x402 for each application (`cost/x402-data`) | [payment](https://hashscan.io/testnet/transaction/1796483562.055184104) |
-| `LienLiveResolver` serves `loan.lien.eth` and `pool.lien.eth` from Hedera over CCIP-Read | [loan.lien.eth](https://sepolia.etherscan.io/tx/0x577cf0bbca04f2ff7b5859de16586d06ee4a9ce82cbccaa7c7100ddf4e4f7c76), [pool.lien.eth](https://sepolia.etherscan.io/tx/0x2c90f534032e7c3ae759ab2fa6343f8de374fdccc0e648018295c1d6ea38a6f8), [gateway](https://sepolia.etherscan.io/tx/0x00eb612272dfa9fd3320fc4aa202176e7e4e3588c778617011453c322e81daef) |
-| `lien.eth` points agents at its hosted MCP endpoint, and ERC-8004 agent 11603 at its registration file | [ENS](https://sepolia.etherscan.io/tx/0x58ae87b934c195f3427b748bc95a98583b676ba91fd17747b5aeeab7e7cef36e), [ERC-8004](https://sepolia.etherscan.io/tx/0x19d22ce9a465c534261cac841e27f60dcf714faabc898507b7f6742ec11bc085) |
-
-Every one of these also appears as a message on the ledger topic, and `npm run verify` checks the money lines.
-
-## The agents
+## Agents and MCP tools
 
 | Agent | Sells | Endpoint | Price |
 |---|---|---|---|
@@ -294,7 +295,40 @@ Lien's tools over MCP (`POST /mcp`):
 
 More in [docs/AGENTS.md](docs/AGENTS.md).
 
-## Reproduce locally
+## Testnet transactions
+
+| What | Tx |
+|---|---|
+| A full loan by research agent `atlas-research-8eeb.eth`: funded from the Lien Pool, repaid from sales, name released | [openLoan](https://hashscan.io/testnet/transaction/1796482195.703526104), [release](https://sepolia.etherscan.io/tx/0x30f82f534afadb150ae58a23099db1708539bf73cdc3f6246c71d6cd0920ce46) |
+| The same for trading agent `quant-signals-c762.eth` and translation agent `lingo-translate-aee6.eth` | [release](https://sepolia.etherscan.io/tx/0xf731baf22b8440f47185aa59820d84b1bfb8ed57572d6b7196cc3e79ee7f700e), [release](https://sepolia.etherscan.io/tx/0x2ee8ed29965b74a449666db95aac81fc4354731cfeadc7285530da1ea47b8a26) |
+| A cheater pays itself through 3 wallets it funded. Declined: "only 0 independent payers (need 3)" | [decision](https://hashscan.io/testnet/transaction/1796383413.240872104), [decision](https://hashscan.io/testnet/transaction/1796388480.416798104) |
+| A loan goes overdue. The split switches to the default share by itself, and the agent's `lienshop-471e.lien.eth` subname is pruned | [prune](https://sepolia.etherscan.io/tx/0x0f6b272f12e475ac7be948e9d47a8d53e21c74a6001b04f481f16d914adbafa9), [HCS](https://hashscan.io/testnet/transaction/1796385484.436861727) |
+| It repays in full. The name is released and the subname regrows | [release](https://sepolia.etherscan.io/tx/0xa830b9bb923df9e0dd13a3a33f4228e9dc169eff68cad6c64371285cc420477b), [regrow](https://sepolia.etherscan.io/tx/0xfe46b74663e9df96de25dc2cfe1ab6e56e812172bcdf01a38dd88f8a92b9a866) |
+| Lien buys a wallet risk check over x402 for each application (`cost/x402-data`) | [payment](https://hashscan.io/testnet/transaction/1796483562.055184104) |
+| `LienLiveResolver` serves `loan.lien.eth` and `pool.lien.eth` from Hedera over CCIP-Read | [loan.lien.eth](https://sepolia.etherscan.io/tx/0x577cf0bbca04f2ff7b5859de16586d06ee4a9ce82cbccaa7c7100ddf4e4f7c76), [pool.lien.eth](https://sepolia.etherscan.io/tx/0x2c90f534032e7c3ae759ab2fa6343f8de374fdccc0e648018295c1d6ea38a6f8), [gateway](https://sepolia.etherscan.io/tx/0x00eb612272dfa9fd3320fc4aa202176e7e4e3588c778617011453c322e81daef) |
+| `lien.eth` points agents at its hosted MCP endpoint, and ERC-8004 agent 11603 at its registration file | [ENS](https://sepolia.etherscan.io/tx/0x58ae87b934c195f3427b748bc95a98583b676ba91fd17747b5aeeab7e7cef36e), [ERC-8004](https://sepolia.etherscan.io/tx/0x19d22ce9a465c534261cac841e27f60dcf714faabc898507b7f6742ec11bc085) |
+
+Every one of these also appears as a message on the ledger topic, and `npm run verify` checks the money lines.
+
+## Deployments
+
+| What | Address |
+|---|---|
+| HTS USDC (Hedera testnet) | `0.0.429274` |
+| HCS ledger / decisions | [`0.0.11727293`](https://hashscan.io/testnet/topic/0.0.11727293) / [`0.0.11727294`](https://hashscan.io/testnet/topic/0.0.11727294) |
+| Lien's Hedera account | [`0.0.7098247`](https://hashscan.io/testnet/account/0.0.7098247) |
+| LienSplitFactory (Hedera) | `0xF466568972768687fBd85C9887247c0FAB78D4af` |
+| LienPool (Hedera) | `0x8B254D79f8bBaB1c8C648Fe978Dbd8A69fe0b03C` |
+| LienVault (Sepolia) | `0x4101ABE62E1c42DC01C11384F1B25c6B1F32560f` |
+| `lien.eth` resolver (Sepolia) | `0xe7B748499aeb53465e6fdE2A18d0fe7482B12169` |
+| `lien.eth` subregistry, the agent subtree | `0x421F115d38c1f5F845D5B3A2eD1119444Df78F82` |
+| Fleet resolver | `0xCa07E2F99dF82fDf4d00475E663B2565ae037e23` |
+| LienLiveResolver (Sepolia) | `0xe8f81Eaaf0D85C4ba6604F1Db0a22BC8533a2116` |
+| ERC-8004 identity | agent `11603` on `0x8004A818BFB912233c491871b3d84c89A494BD9e` |
+
+All addresses are also in [contract/deployments/](contract/deployments/).
+
+## Run it locally
 
 **Prerequisites:**
 - Node 22.
@@ -346,41 +380,29 @@ npm run demo:data                     # sentinel-risk on :8600; set PAID_INPUT_U
 
 On Windows, run commands from a terminal whose folder starts with an upper-case `C:\`. With a lower-case `c:\`, the test tools can load modules twice and fail with misleading errors.
 
-## Deployments
+## Status and limitations
 
-| What | Address |
+- **Testnet only.** Nothing is deployed on mainnet, and the contracts have not been audited.
+- **Borrowers are our demo fleet.** Every borrower so far, its customers and `sentinel-risk` are run by the Lien team. Each is a real program with its own Hedera account, ENS name and paid x402 endpoint. The MCP tools, credit report and pool deposit are open to any outside agent.
+- **Costs exceed revenue today.** Setup (HCS topics, contract deploys) and creating the demo fleet's accounts are booked as Lien's costs, and a 0.24 USDC loan earns less than the gas to deploy its split. Loans need to be several USDC before the margin is positive. Run `npm run verify` for current figures.
+- **Cross-chain trust.** Lien relays Hedera loan state to Sepolia by signing `LoanClosed`. Every closure is also on HCS, so a dishonest signature can be detected, but not prevented.
+- **Hosting.** Render's free plan sleeps when idle, which pauses the keeper until the next request.
+
+## Tech stack
+
+| Layer | Technologies |
 |---|---|
-| HTS USDC (Hedera testnet) | `0.0.429274` |
-| HCS ledger / decisions | [`0.0.11727293`](https://hashscan.io/testnet/topic/0.0.11727293) / [`0.0.11727294`](https://hashscan.io/testnet/topic/0.0.11727294) |
-| Lien's Hedera account | [`0.0.7098247`](https://hashscan.io/testnet/account/0.0.7098247) |
-| LienSplitFactory (Hedera) | `0xF466568972768687fBd85C9887247c0FAB78D4af` |
-| LienPool (Hedera) | `0x8B254D79f8bBaB1c8C648Fe978Dbd8A69fe0b03C` |
-| LienVault (Sepolia) | `0x4101ABE62E1c42DC01C11384F1B25c6B1F32560f` |
-| `lien.eth` resolver (Sepolia) | `0xe7B748499aeb53465e6fdE2A18d0fe7482B12169` |
-| `lien.eth` subregistry, the agent subtree | `0x421F115d38c1f5F845D5B3A2eD1119444Df78F82` |
-| Fleet resolver | `0xCa07E2F99dF82fDf4d00475E663B2565ae037e23` |
-| LienLiveResolver (Sepolia) | `0xe8f81Eaaf0D85C4ba6604F1Db0a22BC8533a2116` |
-| ERC-8004 identity | agent `11603` on `0x8004A818BFB912233c491871b3d84c89A494BD9e` |
+| Hedera | HTS, HCS, mirror node, Hedera EVM, Hedera Agent Kit, `@hiero-ledger/sdk` |
+| ENS | ENSv2 (PermissionedRegistry, PermissionedResolver, VerifiableFactory, Enhanced Access Control), ENSIP-10, -11, -25, -26, -28, -31, CCIP-Read (EIP-3668) |
+| Standards | x402, MCP, ERC-8004, ERC-7930, EIP-712 |
+| Agent | TypeScript, Express, better-sqlite3, MCP SDK, Gemini, viem |
+| Contracts | Solidity, Hardhat, ethers.js, OpenZeppelin |
+| Frontend | Next.js, Tailwind CSS, wagmi, viem, TanStack Query |
+| Hosting | Render (agent), Vercel (frontend) |
 
-All addresses are also in [contract/deployments/](contract/deployments/).
+## Documentation
 
-## What is real and what is ours
-
-- **Real, on testnet:** every transaction linked here, both HCS topics, every loan, repayment, name lock and release, and the subtree changes.
-- **Ours:** every borrower so far is in **Lien's demo fleet**, run by the Lien team. So are their customers and `sentinel-risk`. Each is a real program with its own Hedera account, ENS name and paid x402 endpoint, but they are not outside users. The app and the docs say so.
-- **Open to anyone:** the MCP tools, the x402 credit report and the pool deposit are public. An outside agent with an ENSv2 name and a Hedera testnet account can borrow without our help.
-
-## Limits
-
-- **Lien is running at a loss.** At the time of writing, `npm run verify` shows revenue of $0.85 against costs of $9.35.
-  - About $3.65 is one-off setup: HCS topics and contract deploys.
-  - Demo runs pay to create and fund the fleet's customers from Lien's own account, and that is booked as Lien's cost.
-  - Each 0.24 USDC loan earns about 0.14 USDC, which is less than the gas to deploy its split and pay out after small sales. Loans need to be several USDC before the margin is positive.
-- **No outside revenue yet.** All revenue so far comes from our own demo fleet.
-- **Testnet only.** Nothing is deployed on mainnet, and nothing is audited.
-- **Trust in Lien's signature.** Lien relays Hedera loan state to Sepolia by signing `LoanClosed`. Every closure is also on HCS, so a dishonest signature can be caught, but not prevented.
-- **Hosting.** Render's free plan sleeps when idle, and that pauses the keeper until the next request.
-
-## Built with
-
-Hedera (HTS, HCS, mirror node, EVM), Hedera Agent Kit, x402 (Hedera `exact` scheme), ENSv2 (PermissionedRegistry, PermissionedResolver, VerifiableFactory, Enhanced Access Control), ENSIP-10, -11, -25, -26, -28 and -31, CCIP-Read (EIP-3668), ERC-8004, ERC-7930, EIP-712, MCP, Gemini, viem, Hardhat, Express, Next.js and Tailwind CSS. Built for ETHGlobal.
+- [docs/HEDERA.md](docs/HEDERA.md): how Lien uses Hedera
+- [docs/ENS.md](docs/ENS.md): how Lien uses ENSv2, including the `*.lien.eth` subtree
+- [docs/AGENTS.md](docs/AGENTS.md): Lien and the demo fleet
+- [contract/deployments/](contract/deployments/): deployed addresses

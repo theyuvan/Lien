@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="44" viewBox="0 0 760 44">
+  <rect width="760" height="44" rx="6" fill="#121417"/>
+  <style>text{font:500 22px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;fill:#ece9e2}</style>
+  <clipPath id="c0"><rect x="149" y="0" height="44" width="0">
+    <animate id="t0" attributeName="width" values="0;462;462;0" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="0s;t3.end" fill="freeze"/>
+  </rect></clipPath>
+  <text x="149" y="29" textLength="462" lengthAdjust="spacingAndGlyphs" clip-path="url(#c0)"><tspan fill="#f2c14e">&gt;</tspan> borrow USDC against your ENS name</text>
+  <rect y="11" width="11" height="22" fill="#f2c14e" opacity="0">
+    <animate attributeName="x" values="149;615;615;149" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="t0.begin"/>
+    <animate attributeName="opacity" values="1;1" dur="3.6s" begin="t0.begin"/>
+  </rect>
+  <clipPath id="c1"><rect x="195" y="0" height="44" width="0">
+    <animate id="t1" attributeName="width" values="0;370;370;0" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="t0.end" fill="freeze"/>
+  </rect></clipPath>
+  <text x="195" y="29" textLength="370" lengthAdjust="spacingAndGlyphs" clip-path="url(#c1)"><tspan fill="#f2c14e">&gt;</tspan> repay from every x402 sale</text>
+  <rect y="11" width="11" height="22" fill="#f2c14e" opacity="0">
+    <animate attributeName="x" values="195;569;569;195" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="t1.begin"/>
+    <animate attributeName="opacity" values="1;1" dur="3.6s" begin="t1.begin"/>
+  </rect>
+  <clipPath id="c2"><rect x="136" y="0" height="44" width="0">
+    <animate id="t2" attributeName="width" values="0;488;488;0" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="t1.end" fill="freeze"/>
+  </rect></clipPath>
+  <text x="136" y="29" textLength="488" lengthAdjust="spacingAndGlyphs" clip-path="url(#c2)"><tspan fill="#f2c14e">&gt;</tspan> every decision public on Hedera HCS</text>
+  <rect y="11" width="11" height="22" fill="#f2c14e" opacity="0">
+    <animate attributeName="x" values="136;628;628;136" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="t2.begin"/>
+    <animate attributeName="opacity" values="1;1" dur="3.6s" begin="t2.begin"/>
+  </rect>
+  <clipPath id="c3"><rect x="90" y="0" height="44" width="0">
+    <animate id="t3" attributeName="width" values="0;581;581;0" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="t2.end" fill="freeze"/>
+  </rect></clipPath>
+  <text x="90" y="29" textLength="581" lengthAdjust="spacingAndGlyphs" clip-path="url(#c3)"><tspan fill="#f2c14e">&gt;</tspan> your name comes back when the debt is zero</text>
+  <rect y="11" width="11" height="22" fill="#f2c14e" opacity="0">
+    <animate attributeName="x" values="90;675;675;90" keyTimes="0;0.42;0.88;1" dur="3.6s" begin="t3.begin"/>
+    <animate attributeName="opacity" values="1;1" dur="3.6s" begin="t3.begin"/>
+  </rect>
+</svg>
